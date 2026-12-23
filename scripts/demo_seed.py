@@ -109,15 +109,17 @@ def act(alert_id: str, action: str, actor: str, note: str) -> dict:
 def stage_demo_alerts() -> None:
     """Move fresh alerts (still with the officer, no answers yet) to one stage each. Re-runs leave them alone.
     Chandrapur and Nagpur use REAL mine outlines with no records, so the halt walkthrough runs on Gadchiroli
-    (simulated records): GAD-202 stays with the officer, a real Chandrapur mine with change outside its outline
-    goes to the flying squad, GAD-201 (under-declared) waits for the Collector."""
+    (simulated records): GAD-202 stays with the officer, a real Nagpur mine with change outside its outline
+    goes to the flying squad, GAD-201 (under-declared) waits for the Collector. Chandrapur, Jharia and Zawar alerts
+    (LISS-IV and hyperspectral evidence) always stay with the officer, so the main walkthrough starts there."""
     alerts = call("GET", "/lease-alerts")
     fresh = {a["lease_id"]: a for a in alerts if a["stage"] == "officer_review" and not a.get("has_field_report")}
     staged = {a["stage"] for a in alerts}
     keep = "MH-GAD-ML-202"
+    showcase = ("-CHD-", "-DHN-", "-UDR-")  # officer walkthrough sites: never handed off or closed by the seed
     if "field_check" not in staged:
         real = sorted((a for a in fresh.values() if not a["reason"].get("simulated", True)
-                       and "-CHD-" in a["lease_id"]),
+                       and "-NGP-" in a["lease_id"]),
                       key=lambda a: -(a["reason"].get("outside_change_m2") or 0))
         if real:
             act(fresh.pop(real[0]["lease_id"])["alert_id"], "send_to_squad", "Mining Officer",
@@ -128,7 +130,7 @@ def stage_demo_alerts() -> None:
             act(fresh.pop(halt[0])["alert_id"], "recommend_halt", "Mining Officer",
                 "Production measured from the terrain is well above what was declared. Recommend a halt pending inquiry.")
     closed = [a for a in alerts if a["stage"] == "closed" and a.get("outcome") == "no_issue"]
-    rest = sorted((a for k, a in fresh.items() if k != keep),
+    rest = sorted((a for k, a in fresh.items() if k != keep and not any(x in k for x in showcase)),
                   key=lambda a: (a["reason"].get("risk_score") or 0, a["reason"].get("outside_change_m2") or 0))
     if not closed and rest:
         act(rest[0]["alert_id"], "close", "Mining Officer",
