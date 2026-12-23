@@ -4,7 +4,7 @@ import { useI18n, type Lang } from '../i18n';
 
 export type Role = 'officer' | 'collector' | 'squad';
 export type AppView = 'iccc' | 'terrain' | 'operations' | 'audit' | 'change' | 'recon' | 'halts' | 'cases' | 'twin' | 'environment' | 'system';
-export const DISTRICTS = ['Chandrapur', 'Gadchiroli', 'Nagpur'] as const;
+export const DISTRICTS = ['Chandrapur', 'Gadchiroli', 'Nagpur', 'Dhanbad', 'Udaipur'] as const;
 const VIEW_LABEL = { operations: 'nav_alerts_map', terrain: 'nav_measure_volume', system: 'nav_system', audit: 'nav_lease_audit', change: 'nav_change_review', recon: 'nav_reconciliation', iccc: 'nav_iccc', halts: 'nav_halts', cases: 'nav_cases', twin: 'nav_twin', environment: 'nav_environment' } as const;
 
 export function TopBar({ role, onRole, view, theme, onTheme, search, onSearch, district, onDistrict, guided, onGuided }: {
@@ -49,7 +49,6 @@ export function TopBar({ role, onRole, view, theme, onTheme, search, onSearch, d
           <select value={district} onChange={(e) => onDistrict(e.target.value)} aria-label={t('district_select')}>
             <option value="">{t('all_districts')}</option>
             {DISTRICTS.map((d) => <option key={d} value={d}>{d}</option>)}
-            {guided && <option value="Showcase">{t('district_showcase')}</option>}
           </select>
         </label>
         <label className="role-preview"><span>{t('role_preview')}</span>

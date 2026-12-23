@@ -808,7 +808,7 @@
   "mineral_legend": "Sentinel-2 band ratio on bare ground over a grey copy of the scene © ESA Copernicus",
   "mineral_note": "Screening index from 7 multispectral bands: it shows where exposed rock looks like this mineral group, not what the mineral is or its grade. Colours are relative within one scene.",
   "district_showcase": "Hyperspectral & showcase sites",
-  "step_ground": "Ground type",
+  "step_ground": "Hyperspectral check",
   "q_ground": "Does the ground show new digging?",
   "ans_ground_dug": "New digging seen",
   "ans_ground_no_change": "No new digging",

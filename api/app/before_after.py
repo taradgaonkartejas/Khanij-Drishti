@@ -8,7 +8,7 @@ Two kinds of site:
   - a site whose lease is real (lease.demo false): a mapped mine outline (OpenStreetMap). Real sites built by
     ai/real_before_after.py have a real AVIRIS-NG before and a real Sentinel-2 after. If the lease is already
     loaded (Chandrapur's OSM leases) the site attaches to it; otherwise it is loaded as a REAL lease (no records,
-    so no halt) in the pseudo-district "Showcase", which also holds the out-of-district sites;
+    so no halt) in its own district (e.g. Dhanbad, Udaipur), so it shows in the main inbox;
   - a showcase site (lease.demo true): its demo lease is loaded as a SIMULATED lease in the pseudo-district
     "Showcase", kept apart from the real Chandrapur/Nagpur/Gadchiroli leases, and an alert is raised from its
     dug outlines. Showcase leases have no dispatch records, so no halt can be recommended for them.
@@ -26,7 +26,6 @@ from . import config
 
 SHOWCASE = "Showcase"
 FILE_RE = re.compile(r"^[A-Za-z0-9_]+/[A-Za-z0-9_.-]+\.(jpg|jpeg|png)$")
-SHOWCASE_VALID = ("2023-01-01", "2033-12-31")
 
 
 @lru_cache(maxsize=4)
@@ -103,36 +102,13 @@ def _aoi_for(site: dict[str, Any]) -> str | None:
 
 
 def sync_showcase_leases(cur) -> int:
-    """Load each showcase site's demo lease as a SIMULATED lease, and each real site's mine outline as a REAL
-    lease, in the pseudo-district 'Showcase'. A real lease that is already loaded is left as it is. Idempotent."""
+    """Load each real site's mine outline as a REAL lease in its own district, so it joins the main inbox. A real
+    lease that is already loaded (e.g. Chandrapur's OSM leases) is left as it is. Showcase sites (demo lease,
+    SIMULATED after image) are not loaded: Tejas chose one flow for real leases only. Idempotent."""
     n = 0
     for s in sites():
-        if not (s.get("lease") or {}).get("geometry"):
-            continue
-        if not s["showcase"]:
+        if (s.get("lease") or {}).get("geometry") and not s["showcase"]:
             n += _sync_real(cur, s)
-            continue
-        aoi = _aoi_for(s)
-        cur.execute("SELECT 1 FROM aois WHERE aoi_id=%s", (aoi,))
-        if aoi is None or cur.fetchone() is None:
-            continue
-        where = f"{s.get('name') or s['id']}"
-        cur.execute(
-            """INSERT INTO leases (lease_id, aoi_id, state, district, mineral, mineral_class, lease_type, lessee,
-                 valid_from, valid_to, area_ha, audit_buffer_m, planted_scenario, simulated, boundary_quality,
-                 source, geom)
-               SELECT %s,%s,%s,%s,%s,%s,%s,%s,%s,%s, round((ST_Area(g::geography) / 10000)::numeric, 2),
-                      500, 'showcase', true, 'showcase', %s, g
-               FROM (SELECT ST_Multi(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326))) AS g) s
-               ON CONFLICT (lease_id) DO UPDATE SET aoi_id=EXCLUDED.aoi_id, state=EXCLUDED.state,
-                 district=EXCLUDED.district, mineral=EXCLUDED.mineral, lessee=EXCLUDED.lessee,
-                 area_ha=EXCLUDED.area_ha, source=EXCLUDED.source, geom=EXCLUDED.geom""",
-            (s["lease_id"], aoi, s.get("state"), SHOWCASE, s.get("mineral") or "unknown",
-             "minor" if s.get("kind") == "sand" else "major",
-             "river sand block" if s.get("kind") == "sand" else "mining lease",
-             f"Demo lease, {where} (SIMULATED)", *SHOWCASE_VALID,
-             f"Before/after showcase pack: {s.get('source') or ''}", json.dumps(s["lease"]["geometry"])))
-        n += 1
     return n
 
 
@@ -147,7 +123,7 @@ def _sync_real(cur, s: dict[str, Any]) -> int:
     if not s.get("real"):
         return 0                                       # only sites built from real images carry a lease to load
     row = loaded_lease(cur, s["lease_id"])
-    if row and row["district"] != SHOWCASE:
+    if row and row["lease_id"] != s["lease_id"]:
         return 0                                       # e.g. a Chandrapur OSM lease loaded from osm_mines
     aoi = _aoi_for(s)
     cur.execute("SELECT 1 FROM aois WHERE aoi_id=%s", (aoi,))
@@ -163,8 +139,9 @@ def _sync_real(cur, s: dict[str, Any]) -> int:
                   %s, g
            FROM (SELECT ST_Multi(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326))) AS g) s
            ON CONFLICT (lease_id) DO UPDATE SET aoi_id=EXCLUDED.aoi_id, state=EXCLUDED.state, mineral=EXCLUDED.mineral,
-             lessee=EXCLUDED.lessee, area_ha=EXCLUDED.area_ha, source=EXCLUDED.source, geom=EXCLUDED.geom""",
-        (s["lease_id"], aoi, s.get("state"), SHOWCASE, s.get("mineral") or "unknown",
+             district=EXCLUDED.district, lessee=EXCLUDED.lessee, area_ha=EXCLUDED.area_ha, source=EXCLUDED.source,
+             geom=EXCLUDED.geom""",
+        (s["lease_id"], aoi, s.get("state"), AOIS[aoi]["district"], s.get("mineral") or "unknown",
          lease.get("operator") or "Lessee not published",
          f"OpenStreetMap mine outline, way {lease.get('osm_id')} (mapped extent, not the legal boundary). "
          f"{s.get('source') or ''}", json.dumps(lease["geometry"])))
