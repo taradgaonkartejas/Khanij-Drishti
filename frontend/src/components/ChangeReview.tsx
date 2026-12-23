@@ -26,7 +26,8 @@ export default function ChangeReview({ district, officer, leaseId, onLease, them
   const [showMask, setShowMask] = useState(true);
   const [zoom, setZoom] = useState<Zoom>('lease');
   const [basemap, setBasemap] = useState<SwipeBasemap>('theme');
-  const [sensor, setSensor] = useState<Sensor>('s2');
+  // LISS-IV 5.8 m is the default view where a prepared pair exists (sharper than Sentinel-2 10 m); Sentinel-2 otherwise.
+  const [sensor, setSensor] = useState<Sensor>('liss4');
   const [composite, setComposite] = useState<Composite>('natural');
   const [mineral, setMineral] = useState<MineralIndex>('ironoxide');
   const [mapFailed, setMapFailed] = useState(false);
