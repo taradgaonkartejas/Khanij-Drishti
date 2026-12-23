@@ -277,7 +277,8 @@ def prune_to_demo(cur) -> dict:
             ("mss_triggers", "NOT EXISTS (SELECT 1 FROM aois a WHERE a.aoi_id = ANY(%s) AND ST_Intersects(a.geom, mss_triggers.geom))", [aois]),
             ("alerts", "lower(coalesce(district,'')) <> ALL(%s)", [keep]),
             ("permits", "lower(coalesce(district,'')) <> ALL(%s)", [keep]),
-            ("layers", "aoi_id <> ALL(%s)", [aois])):
+            # Imagery stays for any AOI with a loaded lease (e.g. the hyperspectral-check sites Jharia and Zawar).
+            ("layers", "aoi_id <> ALL(%s) AND aoi_id NOT IN (SELECT aoi_id FROM leases WHERE aoi_id IS NOT NULL)", [aois])):
         cur.execute(f"DELETE FROM {table} WHERE {cond}", params)
         out[f"pruned_{table}"] = cur.rowcount
     return out
