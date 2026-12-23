@@ -17,7 +17,7 @@ band) and classified with the same rule into water, plants, dark (coal, shadow, 
 --min-ha (NDVI is a ratio, so it holds up across the two sensors better than brightness). The two sensors differ (4-8 m vs 10 m, different dates and seasons), so dug patches are leads for a
 person to check, not measurements.
 
-Writes data/14_app_data/before_after/<aoi>/{before,after,infrared_*,ground_*} and replaces the <aoi> entry in
+Writes data/14_app_data/before_after/<aoi>/{before,after,infrared_*,ground_*,liss_*}.png (no data transparent) and replaces the <aoi> entry in
 data/14_app_data/before_after/index.json.
 """
 from __future__ import annotations
@@ -229,14 +229,16 @@ def smooth(cls: np.ndarray, size: int) -> np.ndarray:
 
 
 def stretch(img: np.ndarray, idx: tuple[int, int, int]) -> np.ndarray:
-    """2-98 % stretch per image: the sensors and seasons differ, so a shared stretch would only hide detail."""
-    rgb = np.zeros((*img.shape[1:], 3), "uint8")
+    """2-98 % stretch per image (the sensors and seasons differ, so a shared stretch would only hide detail).
+    RGBA: no-data is transparent, so the map underneath shows through outside the flight line or scene."""
+    rgba = np.zeros((*img.shape[1:], 4), "uint8")
     for k, c in enumerate(idx):
         v = img[c][np.isfinite(img[c])]
         lo, hi = np.percentile(v, [2, 98]) if v.size else (0.0, 0.3)
         x = np.clip((img[c] - lo) / max(hi - lo, 1e-6), 0, 1) ** 0.8
-        rgb[..., k] = np.nan_to_num(x * 255).astype("uint8")
-    return rgb
+        rgba[..., k] = np.nan_to_num(x * 255).astype("uint8")
+    rgba[..., 3] = np.where(np.isfinite(img[list(idx)]).all(0), 255, 0)
+    return rgba
 
 
 def ground_png(cls: np.ndarray) -> np.ndarray:
@@ -344,13 +346,13 @@ def main() -> int:
 
         d = OUT / aoi
         d.mkdir(parents=True, exist_ok=True)
-        for name, img in (("before.jpg", stretch(b, (2, 1, 0))), ("after.jpg", stretch(s, (2, 1, 0))),
-                          ("infrared_before.jpg", stretch(b, (3, 2, 1))), ("infrared_after.jpg", stretch(s, (3, 2, 1)))):
-            Image.fromarray(img).save(d / name, quality=90)
+        for name, img in (("before.png", stretch(b, (2, 1, 0))), ("after.png", stretch(s, (2, 1, 0))),
+                          ("infrared_before.png", stretch(b, (3, 2, 1))), ("infrared_after.png", stretch(s, (3, 2, 1)))):
+            Image.fromarray(img).save(d / name)
         liss = liss_pair(aoi, bounds, a.px)
         if liss:
             for side, (dt, img) in zip(("before", "after"), liss):
-                Image.fromarray(stretch(img, (0, 1, 2))).save(d / f"liss_{side}.jpg", quality=90)
+                Image.fromarray(stretch(img, (0, 1, 2))).save(d / f"liss_{side}.png")
             print(f"  LISS-IV pair {liss[0][0]} -> {liss[1][0]}")
         else:
             print(f"  no LISS-IV pair covers the window (prepare_liss4.py --aoi {aoi} after downloading)")
@@ -364,8 +366,8 @@ def main() -> int:
             "name": f"{mine}, {meta['district']}, {meta['state']}",
             "mineral": meta["commodity"], "district": meta["district"], "state": meta["state"],
             "bounds": [round(v, 6) for v in bounds],
-            "before": {"photo": f"{aoi}/before.jpg", "date": before_date, "simulated": False, "sensor": "AVIRIS-NG"},
-            "after": {"photo": f"{aoi}/after.jpg", "date": after_date, "simulated": False, "sensor": "Sentinel-2"},
+            "before": {"photo": f"{aoi}/before.png", "date": before_date, "simulated": False, "sensor": "AVIRIS-NG"},
+            "after": {"photo": f"{aoi}/after.png", "date": after_date, "simulated": False, "sensor": "Sentinel-2"},
             "lease": {"id": lease_id(aoi, p), "demo": False, "geometry": mapping(outline),
                       "quality": "mine_footprint", "operator": p.get("operator"), "name": p.get("name"),
                       "osm_id": p["osm_id"], "as_of": p.get("as_of")},
@@ -376,14 +378,14 @@ def main() -> int:
                        "(NDVI < 0.15), patches of at least "
                        f"{a.min_ha} ha. Different sensors and seasons: leads to check, not measurements."),
             "hyper": {"kinds": KINDS, "colours": COLOURS,
-                      "infrared": {"before": f"{aoi}/infrared_before.jpg", "after": f"{aoi}/infrared_after.jpg"},
+                      "infrared": {"before": f"{aoi}/infrared_before.png", "after": f"{aoi}/infrared_after.png"},
                       "ground": {"before": f"{aoi}/ground_before.png", "after": f"{aoi}/ground_after.png"}},
             "inputs": {"before": avng.name, "after": s2.name, "outline": osm_file.name},
         }
         if liss:
             site["liss"] = {"sensor": "LISS-IV 5.8 m (ResourceSat-2/2A, ISRO NRSC Bhoonidhi), false colour",
-                            "before": {"photo": f"{aoi}/liss_before.jpg", "date": liss[0][0], "simulated": False},
-                            "after": {"photo": f"{aoi}/liss_after.jpg", "date": liss[1][0], "simulated": False}}
+                            "before": {"photo": f"{aoi}/liss_before.png", "date": liss[0][0], "simulated": False},
+                            "after": {"photo": f"{aoi}/liss_after.png", "date": liss[1][0], "simulated": False}}
         index["sites"] = [x for x in index.get("sites", []) if x.get("id") != aoi] + [site]
         tot = sum(x["area_ha"] for x in digging)
         out = sum(x["outside_ha"] for x in digging)

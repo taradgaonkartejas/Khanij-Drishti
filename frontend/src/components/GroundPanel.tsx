@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Info, Layers, Satellite } from 'lucide-react';
-import type { MultiPolygon, Polygon, Position } from 'geojson';
-import { beforeAfterApi, type BeforeAfterSite } from '../api';
+import type { FeatureCollection, MultiPolygon, Polygon, Position } from 'geojson';
+import { beforeAfterApi, type BeforeAfterSite, type CandidateProps } from '../api';
+import { SwipeMap, type SwipeBasemap } from './SwipeMap';
 import { useI18n } from '../i18n';
 
 type Mode = 'photo' | 'infrared' | 'ground' | 'liss';
@@ -17,11 +18,13 @@ function pathOf(g: Polygon | MultiPolygon, b: BeforeAfterSite['bounds']): string
 
 /** Before/after evidence for one lease: photo, infrared and ground-type views with a swipe, the dug outlines
  *  (outside the lease solid red, inside dashed blue) and the hectares. "After" images are often SIMULATED. */
-export default function GroundPanel({ leaseId, compact = false }: { leaseId: string; compact?: boolean }) {
+export default function GroundPanel({ leaseId, theme = 'light', compact = false }: { leaseId: string; theme?: 'light' | 'dark'; compact?: boolean }) {
   const { t } = useI18n();
   const [site, setSite] = useState<BeforeAfterSite | null | undefined>(undefined);
   const [mode, setMode] = useState<Mode>('photo');
   const [split, setSplit] = useState(50);
+  const [basemap, setBasemap] = useState<SwipeBasemap>('satellite');
+  const [mapFailed, setMapFailed] = useState(false);
 
   useEffect(() => {
     setSite(undefined);
@@ -35,6 +38,15 @@ export default function GroundPanel({ leaseId, compact = false }: { leaseId: str
     lease: site.lease?.geometry ? pathOf(site.lease.geometry, site.bounds) : null,
     dug: site.digging.map((d, i) => ({ i, outside: d.outside_ha > 0, d: pathOf(d.geometry, site.bounds), ha: d.area_ha })),
     vehicles: (site.vehicles ?? []).map((v, i) => ({ i, type: v.type, d: pathOf(v.geometry, site.bounds) })),
+    // Dug patches in the shape the map's candidate layer draws: outside solid red, inside dashed blue.
+    cands: {
+      type: 'FeatureCollection',
+      features: site.digging.map((d, i) => ({ type: 'Feature', geometry: d.geometry, properties: {
+        job_id: 'before_after', candidate_id: `dug${i}`, area_m2: d.area_ha * 1e4, change_score: null, mean_dbsi: null,
+        mean_dndvi: null, review_status: d.outside_ha > 0 ? 'open' : 'needs_review', reviewed_by: null, reviewed_at: null,
+        review_note: null, inside_m2: (d.area_ha - d.outside_ha) * 1e4, outside_m2: d.outside_ha * 1e4,
+        location: d.outside_ha > 0 ? 'outside' : 'inside' } as CandidateProps })),
+    } as FeatureCollection<Polygon | MultiPolygon, CandidateProps>,
   } : null, [site]);
 
   if (site === undefined) return <div className="pane-empty">{t('loading')}</div>;
@@ -58,12 +70,24 @@ export default function GroundPanel({ leaseId, compact = false }: { leaseId: str
             className={mode === m ? 'on' : ''} disabled={off(m)} onClick={() => setMode(m)}
             title={off(m) ? t('ground_hyper_only') : undefined}>{t(`ground_mode_${m}` as never)}</button>)}
         </div>
+        {!mapFailed && <div className="seg" role="group" aria-label={t('basemap_satellite')}>
+          {(['satellite', 'theme'] as SwipeBasemap[]).map((b) => <button key={b} type="button" className={basemap === b ? 'on' : ''}
+            aria-pressed={basemap === b} onClick={() => setBasemap(b)}>{t(b === 'theme' ? 'basemap_theme' : 'basemap_satellite')}</button>)}
+        </div>}
         <span className="swipe-dates"><Satellite size={14} />{t('before')} <b>{dateOf('before')}</b>
           {pair.before.simulated ? <em className="tag sim">{t('simulated')}</em> : <em className="tag real">{t('ground_real_image')}</em>}
           · {t('after')} <b>{dateOf('after')}</b>
           {pair.after.simulated ? <em className="tag sim">{t('simulated')}</em> : <em className="tag real">{t('ground_real_image')}</em>}</span>
       </div>
-      <div className="ground-stage">
+      {!mapFailed ? <div className="swipe-stage">
+        <SwipeMap theme={theme} basemap={basemap} bounds={site.bounds}
+          before={src('before') ? { url: src('before')!, bounds: site.bounds } : null}
+          after={src('after') ? { url: src('after')!, bounds: site.bounds } : null}
+          mask={null} showMask={false} lease={site.lease?.geometry ?? null} ring={null} candidates={shapes.cands}
+          selected={null} onSelect={() => {}} split={split} onSplit={setSplit}
+          beforeLabel={`${t('before')} ${dateOf('before')}`} afterLabel={`${t('after')} ${dateOf('after')}`}
+          onFail={() => setMapFailed(true)} />
+      </div> : <><div className="ground-stage">
         <div className="ground-frame">
           <img className="ground-img" src={src('after') ?? ''} alt={`${t('after')} · ${t(`ground_mode_${mode}` as never)}`} />
           <img className="ground-img" src={src('before') ?? ''} alt={`${t('before')} · ${t(`ground_mode_${mode}` as never)}`}
@@ -79,7 +103,7 @@ export default function GroundPanel({ leaseId, compact = false }: { leaseId: str
         </div>
       </div>
       <label className="swipe-slider"><span className="visually-hidden">{t('swipe')}</span>
-        <input type="range" min={0} max={100} value={split} onChange={(e) => setSplit(+e.target.value)} aria-label={t('swipe')} /></label>
+        <input type="range" min={0} max={100} value={split} onChange={(e) => setSplit(+e.target.value)} aria-label={t('swipe')} /></label></>}
     </main>
     <aside className="pane ground-side" aria-label={t('ground_summary')}>
       <div className="ground-figures">

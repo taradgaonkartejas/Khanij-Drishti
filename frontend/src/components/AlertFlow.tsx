@@ -238,7 +238,7 @@ function OfficerCase({ alertId, district, theme, officer, onExit }: {
           {boundaryView === '3d' ? <Lease3D leaseId={lease} />
             : <LeaseAudit district={scope} officer={officer} selected={lease} onSelect={noop} onReviewChange={noop} />}
         </>}
-        {step === 'ground' && <GroundPanel leaseId={lease} />}
+        {step === 'ground' && <GroundPanel leaseId={lease} theme={theme} />}
         {step === 'volume' && <TerrainWorkbench theme={theme} leaseId={lease} officer={officer} onLease={noop} onOpen={noop} />}
         {step === 'records' && <Reconciliation district={scope} leaseId={lease} onLease={noop} />}
         {step === 'environment' && <Environment district={scope} officer={officer} leaseId={lease} onLease={noop} />}
