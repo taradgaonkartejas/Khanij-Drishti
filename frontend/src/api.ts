@@ -330,11 +330,12 @@ export const alertApi = {
 };
 
 // ---- Before/after evidence sites (photo, infrared, ground type, dug outlines); most "after" images are SIMULATED
-export interface BeforeAfterImage { photo: string; url: string | null; date: string | null; simulated: boolean }
+export interface BeforeAfterImage { photo: string; url: string | null; date: string | null; simulated: boolean; sensor?: string }
 export interface BeforeAfterSite {
   id: string; kind: 'mine' | 'sand'; name: string; mineral: string; district: string; state: string;
   bounds: [number, number, number, number]; before: BeforeAfterImage; after: BeforeAfterImage;
-  source: string; bands: number; pixel_m: number; showcase: boolean; lease_id: string | null;
+  source: string; bands: number; pixel_m: number; showcase: boolean; simulated?: boolean; lease_id: string | null;
+  method?: string;
   lease: { id: string; demo: boolean; geometry: Polygon | MultiPolygon; operator?: string; quality?: string };
   digging: { geometry: Polygon | MultiPolygon; area_ha: number; outside_ha: number }[];
   vehicles: { type: string; score: number; geometry: Polygon | MultiPolygon }[];

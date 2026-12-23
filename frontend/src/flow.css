@@ -252,3 +252,5 @@
 .ground-kinds i { display:inline-block; width:14px; height:14px; border-radius:3px; margin-right:7px; vertical-align:-2px; border:1px solid var(--border); }
 .ground-side .small { font-size:11px; margin:0; }
 @media (max-width: 900px) { .ground-panel { grid-template-columns:1fr; } .ground-frame { height:auto; width:100%; } }
+.ground-side .sample-notice.real { border-color:color-mix(in srgb,var(--info, #2f6fb0) 35%,var(--border)); background:color-mix(in srgb,var(--info, #2f6fb0) 7%,var(--card)); }
+.ground-side .sample-notice.real > svg { color:var(--info, #2f6fb0); }

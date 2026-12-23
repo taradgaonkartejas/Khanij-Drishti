@@ -81,11 +81,18 @@ def coverage(g: dict, aoi: str) -> float | None:
         return None
     a = sbox(*box(aoi))
     best = 0.0
-    for r in rings:
-        v = [float(x) for x in r.split()]
-        poly = Polygon(list(zip(v[1::2], v[0::2]))).buffer(0)
+    for poly in footprints(g):
         best = max(best, poly.intersection(a).area / a.area)
     return best
+
+
+def footprints(g: dict) -> list:
+    from shapely.geometry import Polygon
+    out = []
+    for r in (p[0] for p in g.get("polygons", [])):
+        v = [float(x) for x in r.split()]
+        out.append(Polygon(list(zip(v[1::2], v[0::2]))).buffer(0))
+    return out
 
 
 def search(concept: str, aoi: str) -> list[dict]:
@@ -109,6 +116,10 @@ def search(concept: str, aoi: str) -> list[dict]:
         if ext == "bin":
             d["size_mb"] = float(g.get("granule_size") or 0)
             d["coverage"] = coverage(g, aoi)
+            try:
+                d["footprint"] = [list(p.exterior.coords) for p in footprints(g)]
+            except ImportError:
+                pass
     return sorted(lines.values(), key=lambda d: (-(d["coverage"] or 0), d["id"]))
 
 
@@ -241,6 +252,7 @@ def main() -> int:
     ap.add_argument("--max-per-aoi", type=int, default=1, help="lines to download per AOI, best coverage first")
     ap.add_argument("--ids", nargs="+", help="flight lines to download (from aviris_ng_search.json)")
     ap.add_argument("--user")
+    ap.add_argument("--covering", help="only lines over this point, LON,LAT (e.g. a mine: 79.315,20.0)")
     ap.add_argument("--widen", type=float, default=0.0,
                     help="search this many extra degrees around the AOI box (e.g. 0.5 for district scale)")
     a = ap.parse_args()
@@ -253,6 +265,10 @@ def main() -> int:
             print(f"{aoi}: unknown AOI, skipped")
             continue
         found = search(concept, aoi)
+        if a.covering:
+            from shapely.geometry import Point, Polygon
+            pt = Point(*map(float, a.covering.split(",")))
+            found = [g for g in found if any(Polygon(f).contains(pt) for f in g.get("footprint", []))]
         d = OUT / aoi
         d.mkdir(parents=True, exist_ok=True)
         (d / "aviris_ng_search.json").write_text(json.dumps(found, indent=1), encoding="utf-8")

@@ -5,7 +5,10 @@ hyperspectral sites (AVIRIS-NG, 425 bands) an infrared view and a five-class gro
 images are SIMULATED (the index says so per image); Durgapur's LISS-IV pair is real.
 
 Two kinds of site:
-  - a site whose lease is real (lease.demo false, e.g. Durgapur): attached to that real lease's alert;
+  - a site whose lease is real (lease.demo false): a mapped mine outline (OpenStreetMap). Real sites built by
+    ai/real_before_after.py have a real AVIRIS-NG before and a real Sentinel-2 after. If the lease is already
+    loaded (Chandrapur's OSM leases) the site attaches to it; otherwise it is loaded as a REAL lease (no records,
+    so no halt) in the pseudo-district "Showcase", which also holds the out-of-district sites;
   - a showcase site (lease.demo true): its demo lease is loaded as a SIMULATED lease in the pseudo-district
     "Showcase", kept apart from the real Chandrapur/Nagpur/Gadchiroli leases, and an alert is raised from its
     dug outlines. Showcase leases have no dispatch records, so no halt can be recommended for them.
@@ -59,6 +62,7 @@ def _public(site: dict[str, Any]) -> dict[str, Any]:
                 h[k] = {side: _url(v) for side, v in h[k].items()}
     s["showcase"] = bool((s.get("lease") or {}).get("demo"))
     s["lease_id"] = showcase_lease_id(s) if s["showcase"] else (s.get("lease") or {}).get("id")
+    s["simulated"] = s["showcase"] or any((s.get(k) or {}).get("simulated") for k in ("before", "after"))
     return s
 
 
@@ -72,9 +76,13 @@ def sites() -> list[dict[str, Any]]:
 
 def site_for_lease(lease_id: str) -> dict[str, Any] | None:
     """The site whose lease is this one. A real lease matches on its id or its id with an -OSM/-WCL suffix."""
-    for s in sites():
+    all_sites = sites()
+    exact = [s for s in all_sites if s.get("lease_id") == lease_id]
+    if exact:
+        return exact[0]
+    for s in all_sites:
         lid = s.get("lease_id")
-        if lid and (lease_id == lid or lease_id.startswith(f"{lid}-")):
+        if lid and lease_id.startswith(f"{lid}-"):
             return s
     return None
 
@@ -95,10 +103,14 @@ def _aoi_for(site: dict[str, Any]) -> str | None:
 
 
 def sync_showcase_leases(cur) -> int:
-    """Load each showcase site's demo lease as a SIMULATED lease in the pseudo-district 'Showcase'. Idempotent."""
+    """Load each showcase site's demo lease as a SIMULATED lease, and each real site's mine outline as a REAL
+    lease, in the pseudo-district 'Showcase'. A real lease that is already loaded is left as it is. Idempotent."""
     n = 0
     for s in sites():
-        if not s["showcase"] or not (s.get("lease") or {}).get("geometry"):
+        if not (s.get("lease") or {}).get("geometry"):
+            continue
+        if not s["showcase"]:
+            n += _sync_real(cur, s)
             continue
         aoi = _aoi_for(s)
         cur.execute("SELECT 1 FROM aois WHERE aoi_id=%s", (aoi,))
@@ -124,6 +136,41 @@ def sync_showcase_leases(cur) -> int:
     return n
 
 
+def loaded_lease(cur, lease_id: str) -> dict[str, Any] | None:
+    """The loaded lease for a site's lease id: the same id, else a real lease with a suffix (MH-CHD-DURGAPUR-OSM)."""
+    cur.execute("""SELECT lease_id, district FROM leases WHERE lease_id=%s OR lease_id LIKE %s
+                   ORDER BY (lease_id=%s) DESC, lease_id LIMIT 1""", (lease_id, f"{lease_id}-%", lease_id))
+    return cur.fetchone()
+
+
+def _sync_real(cur, s: dict[str, Any]) -> int:
+    if not s.get("real"):
+        return 0                                       # only sites built from real images carry a lease to load
+    row = loaded_lease(cur, s["lease_id"])
+    if row and row["district"] != SHOWCASE:
+        return 0                                       # e.g. a Chandrapur OSM lease loaded from osm_mines
+    aoi = _aoi_for(s)
+    cur.execute("SELECT 1 FROM aois WHERE aoi_id=%s", (aoi,))
+    if aoi is None or cur.fetchone() is None:
+        return 0
+    lease = s["lease"]
+    cur.execute(
+        """INSERT INTO leases (lease_id, aoi_id, state, district, mineral, mineral_class, lease_type, lessee,
+             valid_from, valid_to, area_ha, audit_buffer_m, planted_scenario, simulated, boundary_quality,
+             source, geom)
+           SELECT %s,%s,%s,%s,%s,'major','mining lease',%s,NULL,NULL,
+                  round((ST_Area(g::geography) / 10000)::numeric, 2), 500, 'before_after', false, 'mine_footprint',
+                  %s, g
+           FROM (SELECT ST_Multi(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326))) AS g) s
+           ON CONFLICT (lease_id) DO UPDATE SET aoi_id=EXCLUDED.aoi_id, state=EXCLUDED.state, mineral=EXCLUDED.mineral,
+             lessee=EXCLUDED.lessee, area_ha=EXCLUDED.area_ha, source=EXCLUDED.source, geom=EXCLUDED.geom""",
+        (s["lease_id"], aoi, s.get("state"), SHOWCASE, s.get("mineral") or "unknown",
+         lease.get("operator") or "Lessee not published",
+         f"OpenStreetMap mine outline, way {lease.get('osm_id')} (mapped extent, not the legal boundary). "
+         f"{s.get('source') or ''}", json.dumps(lease["geometry"])))
+    return 1
+
+
 def dug(site: dict[str, Any]) -> tuple[float, float]:
     """Hectares dug in total and outside the lease, from the site's outlines."""
     d = site.get("digging") or []
@@ -131,9 +178,9 @@ def dug(site: dict[str, Any]) -> tuple[float, float]:
             round(sum(float(x.get("outside_ha") or 0) for x in d), 2))
 
 
-def showcase_reason(site: dict[str, Any]) -> dict[str, Any]:
+def site_reason(site: dict[str, Any]) -> dict[str, Any]:
     total, outside = dug(site)
     flags = (["outside_boundary_candidate"] if outside > 0 else []) + (["inside_lease_activity"] if total - outside > 0 else [])
     return {"flags": flags, "outside_change_m2": round(outside * 1e4, 1), "inside_change_m2": round((total - outside) * 1e4, 1),
-            "change_job_id": None, "simulated": True, "source": "before_after", "site_id": site["id"],
+            "change_job_id": None, "simulated": site["simulated"], "source": "before_after", "site_id": site["id"],
             "vehicles": len(site.get("vehicles") or [])}

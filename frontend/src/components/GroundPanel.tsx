@@ -98,6 +98,9 @@ export default function GroundPanel({ leaseId, compact = false }: { leaseId: str
       <p className="muted small">{site.source}</p>
       {(site.after.simulated || site.before.simulated) && <div className="sample-notice" role="note"><Info size={16} />
         <span>{site.showcase ? t('ground_showcase_note') : t('ground_sim_note')}</span></div>}
+      {!site.after.simulated && !site.before.simulated && site.before.sensor && site.after.sensor
+        && site.before.sensor !== site.after.sensor && <div className="sample-notice real" role="note"><Info size={16} />
+        <span>{t('ground_real_note')}</span></div>}
     </aside>
   </div>;
 }

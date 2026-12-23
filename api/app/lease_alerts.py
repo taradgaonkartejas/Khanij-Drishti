@@ -48,8 +48,7 @@ def _reason(lease: dict, risk: dict | None) -> dict[str, Any]:
 def scan(district: str | None = None) -> dict[str, Any]:
     """Raise an alert for each lease with change or a met halt rule and no open alert. Idempotent."""
     created, skipped = [], []
-    if district in (None, before_after.SHOWCASE):
-        _scan_showcase(created, skipped)
+    _scan_showcase(created, skipped, district)
     if district == before_after.SHOWCASE:
         return {"created": created, "already_open": skipped}
     for lease in lease_audit(district=district)["leases"]:
@@ -90,22 +89,23 @@ def _raise(cur, lease_id: str, district: str, reason: dict) -> str:
     return alert_id
 
 
-def _scan_showcase(created: list, skipped: list) -> None:
-    """Showcase sites: one alert per demo lease with dug outlines in the before/after pack."""
+def _scan_showcase(created: list, skipped: list, district: str | None = None) -> None:
+    """Before/after sites (showcase and real): one alert per loaded lease with dug outlines in the pack. A real
+    lease in a demo district (e.g. Durgapur) gets the alert in its own district."""
     for site in before_after.sites():
-        if not site["showcase"] or not site.get("digging"):
+        if not site.get("digging") or not site.get("lease_id"):
             continue
         with cursor() as cur:
-            cur.execute("SELECT 1 FROM leases WHERE lease_id=%s", (site["lease_id"],))
-            if not cur.fetchone():
+            row = before_after.loaded_lease(cur, site["lease_id"])
+            if not row or (district and row["district"] != district):
                 continue
-            cur.execute("SELECT alert_id FROM lease_alerts WHERE lease_id=%s AND stage = ANY(%s)",
-                        (site["lease_id"], list(OPEN)))
+            lid = row["lease_id"]
+            cur.execute("SELECT alert_id FROM lease_alerts WHERE lease_id=%s AND stage = ANY(%s)", (lid, list(OPEN)))
             if cur.fetchone():
-                skipped.append(site["lease_id"])
+                skipped.append(lid)
                 continue
-            alert_id = _raise(cur, site["lease_id"], before_after.SHOWCASE, before_after.showcase_reason(site))
-        created.append({"alert_id": alert_id, "lease_id": site["lease_id"]})
+            alert_id = _raise(cur, lid, row["district"], before_after.site_reason(site))
+        created.append({"alert_id": alert_id, "lease_id": lid})
 
 
 SUMMARY_SQL = """

@@ -62,11 +62,26 @@ class BeforeAfterTests(unittest.TestCase):
         self.assertIsNone(before_after.file_path("JH_Jharia_coal/../../secret.jpg"))
 
     def test_showcase_reason(self):
-        r = before_after.showcase_reason(before_after.site_for_lease("JH-DHN-D01-SC"))
+        r = before_after.site_reason(before_after.site_for_lease("JH-DHN-D01-SC"))
         self.assertEqual(r["outside_change_m2"], 19000.0)
         self.assertEqual(r["inside_change_m2"], 15000.0)
         self.assertEqual(r["flags"], ["outside_boundary_candidate", "inside_lease_activity"])
         self.assertTrue(r["simulated"])
+        self.assertFalse(before_after.site_for_lease("MH-CHD-DURGAPUR-OSM")["simulated"])
+
+    def test_exact_lease_beats_prefix(self):
+        idx = before_after.index()
+        idx["sites"].append({"id": "MH_Chandrapur_coal", "kind": "mine", "real": True, "bounds": [79.3, 20.0, 79.33, 20.04],
+                             "before": {"photo": "MH_Chandrapur_coal/before.jpg", "date": "2018-04-04", "simulated": False},
+                             "after": {"photo": "MH_Chandrapur_coal/after.jpg", "date": "2025-05-02", "simulated": False},
+                             "lease": {"id": "MH-CHD-DURGAPUR-OSM", "demo": False, "geometry": _sq(79.3, 20.0, 0.02)},
+                             "digging": []})
+        p = config.APP_DATA_DIR / "before_after" / "index.json"
+        p.write_text(json.dumps(idx))
+        import os
+        os.utime(p, (1e9, 2e9))
+        self.assertEqual(before_after.site_for_lease("MH-CHD-DURGAPUR-OSM")["id"], "MH_Chandrapur_coal")
+        self.assertEqual(before_after.site_for_lease("MH-CHD-DURGAPUR-X")["id"], "MH_Durgapur_coal_real")
 
 
 if __name__ == "__main__":
