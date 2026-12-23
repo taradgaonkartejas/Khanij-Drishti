@@ -177,3 +177,39 @@ body .terrain-tool-popover {
   border-color:var(--glass-edge); background-color:var(--glass-fill-strong); background-image:var(--glass-sheen);
   box-shadow:var(--glass-highlight), var(--glass-shadow); -webkit-backdrop-filter:var(--glass-blur); backdrop-filter:var(--glass-blur);
 }
+
+/* Glass headers and toolbars across every screen (Tejas, 23 Dec): frosted fill + sheen, light top edge, soft shadow. */
+.app-shell .swipe-toolbar,
+.app-shell .pane-head,
+.app-shell .viewer-toolbar,
+.app-shell .viewer-footer,
+.app-shell .terrain-analysis-toolbar,
+.app-shell .map-toolbar,
+.app-shell .guided-foot,
+.app-shell .field-report-bar,
+.app-shell .returned-bar,
+.app-shell .cam-bar {
+  border-color:var(--glass-edge);
+  background:var(--glass-sheen), var(--glass-fill);
+  box-shadow:var(--glass-highlight);
+  -webkit-backdrop-filter:var(--glass-blur);
+  backdrop-filter:var(--glass-blur);
+}
+.app-shell .pane-head, .app-shell .swipe-toolbar { border-bottom:1px solid var(--glass-line); }
+.app-shell .guided-foot, .app-shell .terrain-analysis-toolbar, .app-shell .map-toolbar { box-shadow:var(--glass-highlight), var(--glass-shadow); }
+.app-shell .guided-steps button { border-color:var(--glass-edge); background:var(--glass-sheen), var(--glass-fill); box-shadow:var(--glass-highlight);
+  -webkit-backdrop-filter:var(--glass-blur); backdrop-filter:var(--glass-blur); }
+.app-shell .guided-steps li.on button { border-color:var(--primary); background:var(--secondary); }
+
+/* Over a live map the toolbar floats on the imagery, so the blur has something to frost. */
+.app-shell .swipe-pane:has(> .swipe-stage) { position:relative; }
+.app-shell .swipe-pane:has(> .swipe-stage) > .swipe-toolbar {
+  position:absolute; z-index:6; top:10px; left:10px; right:10px;
+  border:1px solid var(--glass-edge); border-radius:12px;
+  box-shadow:var(--glass-highlight), var(--glass-shadow);
+}
+.app-shell .swipe-pane:has(> .swipe-stage) .swipe-label { top:72px; }
+@media (max-width: 1100px) {
+  .app-shell .swipe-pane:has(> .swipe-stage) > .swipe-toolbar { position:relative; top:auto; left:auto; right:auto; border-radius:0; border-width:0 0 1px; }
+  .app-shell .swipe-pane:has(> .swipe-stage) .swipe-label { top:10px; }
+}
