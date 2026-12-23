@@ -43,11 +43,16 @@ MINING_AOIS = ["MH_Chandrapur_coal", "MH_Surjagarh_Gadchiroli_iron", "MH_Nagpur_
                "CG_Korba_Gevra_coal", "OD_Joda_Barbil_iron", "KA_Bellary_Sandur_iron", "GA_Bicholim_iron", *EXTRA]
 
 
+WIDEN = 0.0  # --widen: extra degrees around each AOI box when searching (district-scale look)
+
+
 def box(aoi: str) -> list[float]:
     if aoi in EXTRA:
         lon, lat = EXTRA[aoi]
-        return [lon - HALF, lat - HALF, lon + HALF, lat + HALF]
-    return bbox(aoi)
+        w, s, e, n = lon - HALF, lat - HALF, lon + HALF, lat + HALF
+    else:
+        w, s, e, n = bbox(aoi)
+    return [w - WIDEN, s - WIDEN, e + WIDEN, n + WIDEN]
 
 
 def collection() -> str:
@@ -236,7 +241,11 @@ def main() -> int:
     ap.add_argument("--max-per-aoi", type=int, default=1, help="lines to download per AOI, best coverage first")
     ap.add_argument("--ids", nargs="+", help="flight lines to download (from aviris_ng_search.json)")
     ap.add_argument("--user")
+    ap.add_argument("--widen", type=float, default=0.0,
+                    help="search this many extra degrees around the AOI box (e.g. 0.5 for district scale)")
     a = ap.parse_args()
+    global WIDEN
+    WIDEN = a.widen
     concept = collection()
     s = None
     for aoi in a.aoi or MINING_AOIS:
