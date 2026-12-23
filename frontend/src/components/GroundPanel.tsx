@@ -1,0 +1,103 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Info, Layers, Satellite } from 'lucide-react';
+import type { MultiPolygon, Polygon, Position } from 'geojson';
+import { beforeAfterApi, type BeforeAfterSite } from '../api';
+import { useI18n } from '../i18n';
+
+type Mode = 'photo' | 'infrared' | 'ground';
+const VB = 1000;
+
+/** Lon/lat to the image's 0..1000 box (the images are north-up and cover `bounds` exactly). */
+function pathOf(g: Polygon | MultiPolygon, b: BeforeAfterSite['bounds']): string {
+  const [w, s, e, n] = b;
+  const ring = (r: Position[]) => r.map(([x, y], i) => `${i ? 'L' : 'M'}${((x - w) / (e - w)) * VB},${((n - y) / (n - s)) * VB}`).join('') + 'Z';
+  const polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
+  return polys.map((p) => p.map(ring).join('')).join('');
+}
+
+/** Before/after evidence for one lease: photo, infrared and ground-type views with a swipe, the dug outlines
+ *  (outside the lease solid red, inside dashed blue) and the hectares. "After" images are often SIMULATED. */
+export default function GroundPanel({ leaseId, compact = false }: { leaseId: string; compact?: boolean }) {
+  const { t } = useI18n();
+  const [site, setSite] = useState<BeforeAfterSite | null | undefined>(undefined);
+  const [mode, setMode] = useState<Mode>('photo');
+  const [split, setSplit] = useState(50);
+
+  useEffect(() => {
+    setSite(undefined);
+    beforeAfterApi.forLease(leaseId).then(setSite).catch(() => setSite(null));
+  }, [leaseId]);
+  useEffect(() => { if (site && !site.hyper && mode !== 'photo') setMode('photo'); }, [site, mode]);
+
+  const shapes = useMemo(() => site ? {
+    lease: site.lease?.geometry ? pathOf(site.lease.geometry, site.bounds) : null,
+    dug: site.digging.map((d, i) => ({ i, outside: d.outside_ha > 0, d: pathOf(d.geometry, site.bounds), ha: d.area_ha })),
+    vehicles: (site.vehicles ?? []).map((v, i) => ({ i, type: v.type, d: pathOf(v.geometry, site.bounds) })),
+  } : null, [site]);
+
+  if (site === undefined) return <div className="pane-empty">{t('loading')}</div>;
+  if (site === null || !shapes) return <div className="pane-empty">{t('ground_none')}</div>;
+
+  const src = (side: 'before' | 'after') => beforeAfterApi.fileUrl(
+    mode === 'photo' ? site[side].url : mode === 'infrared' ? site.hyper?.infrared[side] ?? null : site.hyper?.ground[side] ?? null);
+  const total = site.digging.reduce((a, d) => a + d.area_ha, 0);
+  const outside = site.digging.reduce((a, d) => a + d.outside_ha, 0);
+  const f1 = (v: number) => v.toLocaleString('en-IN', { maximumFractionDigits: 1 });
+  const dateOf = (side: 'before' | 'after') => site[side].date ?? t('ground_date_simulated');
+
+  return <div className={`ground-panel ${compact ? 'compact' : ''}`}>
+    <main className="pane map-pane swipe-pane" aria-label={t('before_after')}>
+      <div className="swipe-toolbar">
+        <div className="seg" role="radiogroup" aria-label={t('ground_view')}>
+          {(['photo', 'infrared', 'ground'] as Mode[]).map((m) => <button key={m} type="button" role="radio" aria-checked={mode === m}
+            className={mode === m ? 'on' : ''} disabled={m !== 'photo' && !site.hyper} onClick={() => setMode(m)}
+            title={m !== 'photo' && !site.hyper ? t('ground_hyper_only') : undefined}>{t(`ground_mode_${m}` as never)}</button>)}
+        </div>
+        <span className="swipe-dates"><Satellite size={14} />{t('before')} <b>{dateOf('before')}</b>
+          {site.before.simulated ? <em className="tag sim">{t('simulated')}</em> : <em className="tag real">{t('ground_real_image')}</em>}
+          · {t('after')} <b>{dateOf('after')}</b>
+          {site.after.simulated ? <em className="tag sim">{t('simulated')}</em> : <em className="tag real">{t('ground_real_image')}</em>}</span>
+      </div>
+      <div className="ground-stage">
+        <div className="ground-frame">
+          <img className="ground-img" src={src('after') ?? ''} alt={`${t('after')} · ${t(`ground_mode_${mode}` as never)}`} />
+          <img className="ground-img" src={src('before') ?? ''} alt={`${t('before')} · ${t(`ground_mode_${mode}` as never)}`}
+            style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }} />
+          <svg className="ground-svg" viewBox={`0 0 ${VB} ${VB}`} preserveAspectRatio="none" aria-hidden="true">
+            {shapes.lease && <path className="geo-lease ground-lease" d={shapes.lease} />}
+            {shapes.dug.map((p) => <path key={p.i} className={`geo-cand ${p.outside ? 'outside' : 'inside needs_review'}`} d={p.d} />)}
+            {shapes.vehicles.map((v) => <path key={v.i} className="ground-vehicle" d={v.d} />)}
+            <line className="swipe-line" x1={split * VB / 100} x2={split * VB / 100} y1={0} y2={VB} />
+          </svg>
+          <span className="swipe-label left">{t('before')}</span>
+          <span className="swipe-label right">{t('after')}</span>
+        </div>
+      </div>
+      <label className="swipe-slider"><span className="visually-hidden">{t('swipe')}</span>
+        <input type="range" min={0} max={100} value={split} onChange={(e) => setSplit(+e.target.value)} aria-label={t('swipe')} /></label>
+    </main>
+    <aside className="pane ground-side" aria-label={t('ground_summary')}>
+      <div className="ground-figures">
+        <div><span className="eyebrow">{t('ground_dug_total')}</span><strong>{f1(total)} ha</strong></div>
+        <div><span className="eyebrow">{t('ground_dug_outside')}</span><strong>{f1(outside)} ha</strong></div>
+        <div><span className="eyebrow">{t('ground_dug_inside')}</span><strong>{f1(total - outside)} ha</strong></div>
+        {site.vehicles?.length > 0 && <div><span className="eyebrow">{t('ground_vehicles')}</span><strong>{site.vehicles.length}</strong></div>}
+      </div>
+      <div className="geo-legend ground-legend">
+        <span><i className="lg-lease" />{t('lease_boundary')}</span>
+        <span><i className="lg-out" />{t('ground_outside_patch')}</span>
+        <span><i className="lg-in" />{t('ground_inside_patch')}</span>
+        {site.vehicles?.length > 0 && <span><i className="lg-vehicle" />{t('ground_vehicle')}</span>}
+      </div>
+      {mode === 'ground' && site.hyper && <div className="ground-kinds" role="list" aria-label={t('ground_kinds')}>
+        <span className="eyebrow"><Layers size={12} /> {t('ground_kinds')}</span>
+        {site.hyper.kinds.map((k, i) => <span key={k} role="listitem"><i style={{ background: site.hyper!.colours[i] }} />{t(`ground_kind_${k}` as never) || k}</span>)}
+      </div>}
+      {mode === 'infrared' && <p className="muted small">{t('ground_infrared_hint')}</p>}
+      <p className="muted small">{site.bands > 3 ? `${site.bands} ${t('ground_bands')} · ` : ''}{site.pixel_m} m {t('ground_px')}</p>
+      <p className="muted small">{site.source}</p>
+      {(site.after.simulated || site.before.simulated) && <div className="sample-notice" role="note"><Info size={16} />
+        <span>{site.showcase ? t('ground_showcase_note') : t('ground_sim_note')}</span></div>}
+    </aside>
+  </div>;
+}

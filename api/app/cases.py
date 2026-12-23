@@ -53,7 +53,7 @@ def lease_risk(lease_id: str, start: str = "2024-01", end: str = "2025-12") -> d
 def risk_ranking(district: str | None = None, aoi: str | None = None,
                  start: str = "2024-01", end: str = "2025-12") -> list[dict[str, Any]]:
     ids = [r["lease_id"] for r in rows(
-        """SELECT lease_id FROM leases WHERE simulated AND (%(d)s::text IS NULL OR district=%(d)s::text)
+        """SELECT lease_id FROM leases WHERE simulated AND coalesce(boundary_quality, '') <> 'showcase' AND (%(d)s::text IS NULL OR district=%(d)s::text)
              AND (%(a)s::text IS NULL OR aoi_id=%(a)s::text) ORDER BY lease_id""", {"d": district, "a": aoi})]
     ranked = sorted((lease_risk(i, start, end) for i in ids), key=lambda r: -r["score"])
     for n, r in enumerate(ranked, start=1):

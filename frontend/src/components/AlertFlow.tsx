@@ -12,17 +12,20 @@ import { FlagChip, LeaseTag, RiskBadge, ha } from './leaseShared';
 const ChangeReview = lazy(() => import('./ChangeReview'));
 const LeaseAudit = lazy(() => import('./LeaseAudit'));
 const Lease3D = lazy(() => import('./Lease3D'));
+const GroundPanel = lazy(() => import('./GroundPanel'));
 const CollectorCase = lazy(() => import('./CollectorFlow'));
 const TerrainWorkbench = lazy(() => import('./TerrainWorkbench').then((m) => ({ default: m.TerrainWorkbench })));
 const Reconciliation = lazy(() => import('./Reconciliation'));
 const Environment = lazy(() => import('./Environment'));
 
 type Key = Parameters<ReturnType<typeof useI18n>['t']>[0];
-const STEPS: OfficerStep[] = ['alert', 'boundary', 'volume', 'records', 'environment', 'decide'];
+const STEPS: OfficerStep[] = ['alert', 'boundary', 'ground', 'volume', 'records', 'environment', 'decide'];
+const isShowcase = (a: { boundary_quality: string | null }) => a.boundary_quality === 'showcase';
 /** The answers an officer can record on each step (the decide step has its own actions). */
 const ANSWERS: Record<Exclude<OfficerStep, 'decide'>, string[]> = {
   alert: ['real_change', 'seasonal', 'not_sure'],
   boundary: ['outline_ok', 'outline_wrong'],
+  ground: ['ground_dug', 'ground_no_change', 'not_sure'],
   volume: ['volume_accepted', 'needs_survey'],
   records: ['records_noted'],
   environment: ['env_checked'],
@@ -169,8 +172,12 @@ function OfficerCase({ alertId, district, theme, officer, onExit }: {
       .then(setAlert).catch((e: Error) => setError(e.message));
   }, [alertId, officer]);
   // Real leases have no dispatch or EC records connected: those steps are skipped, with the reason shown.
+  // Showcase sites (before/after pack, SIMULATED) have only the ground-type evidence; the Ground type step shows
+  // only where a before/after site exists for the lease.
   const skipped = useMemo(() => new Set<OfficerStep>(alert && !alert.simulated ? ['records', 'environment'] : []), [alert]);
-  const steps = STEPS.filter((s) => !skipped.has(s));
+  const steps = useMemo(() => !alert ? STEPS : isShowcase(alert) ? ['ground', 'decide'] as OfficerStep[]
+    : STEPS.filter((s) => !skipped.has(s) && (s !== 'ground' || alert.has_before_after)), [alert, skipped]);
+  useEffect(() => { if (alert && !steps.includes(step)) setStep(steps[0]); }, [alert, steps, step]);
   const idx = steps.indexOf(step);
   useEffect(() => {
     const saved = alert?.steps?.[step];
@@ -231,6 +238,7 @@ function OfficerCase({ alertId, district, theme, officer, onExit }: {
           {boundaryView === '3d' ? <Lease3D leaseId={lease} />
             : <LeaseAudit district={scope} officer={officer} selected={lease} onSelect={noop} onReviewChange={noop} />}
         </>}
+        {step === 'ground' && <GroundPanel leaseId={lease} />}
         {step === 'volume' && <TerrainWorkbench theme={theme} leaseId={lease} officer={officer} onLease={noop} onOpen={noop} />}
         {step === 'records' && <Reconciliation district={scope} leaseId={lease} onLease={noop} />}
         {step === 'environment' && <Environment district={scope} officer={officer} leaseId={lease} onLease={noop} />}
@@ -432,7 +440,7 @@ function DecidePanel({ alert, officer, onDone, onError }: {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (alert.simulated) caseApi.leaseRisk(alert.lease_id).then(setRisk).catch(() => setRisk(null));
+    if (alert.simulated && !isShowcase(alert)) caseApi.leaseRisk(alert.lease_id).then(setRisk).catch(() => setRisk(null));
   }, [alert]);
   const act = async (action: 'close' | 'send_to_squad' | 'recommend_halt', done: Key) => {
     onError(null);
@@ -454,7 +462,7 @@ function DecidePanel({ alert, officer, onDone, onError }: {
       </ul>}
       <h3>{t('decide_answers')}</h3>
       <ul className="decide-answers">
-        {STEPS.filter((s) => s !== 'decide').map((s) => {
+        {STEPS.filter((s) => s !== 'decide' && (alert.steps?.[s] || (isShowcase(alert) ? s === 'ground' : s !== 'ground' || alert.has_before_after))).map((s) => {
           const a = alert.steps?.[s];
           return <li key={s}><span>{t(`step_${s}` as Key)}</span>
             <b>{a?.answer ? t(`ans_${a.answer}` as Key) : '–'}</b>{a?.note && <small>{a.note}</small>}</li>;
@@ -470,8 +478,8 @@ function DecidePanel({ alert, officer, onDone, onError }: {
         <XCircle size={18} /><span><b>{t('act_close')}</b><small>{t('act_close_hint')}</small></span></button>
       <button type="button" className="decide-option" disabled={busy} onClick={() => act('send_to_squad', 'done_squad')}>
         <Send size={18} /><span><b>{t('act_squad')}</b><small>{t('act_squad_hint')}</small></span></button>
-      <button type="button" className="decide-option primary" disabled={busy || !alert.simulated} onClick={() => act('recommend_halt', 'done_halt')}>
-        <ShieldAlert size={18} /><span><b>{t('act_halt')}</b><small>{alert.simulated ? t('act_halt_hint') : t('act_halt_real')}</small></span></button>
+      <button type="button" className="decide-option primary" disabled={busy || !alert.simulated || isShowcase(alert)} onClick={() => act('recommend_halt', 'done_halt')}>
+        <ShieldAlert size={18} /><span><b>{t('act_halt')}</b><small>{isShowcase(alert) ? t('act_halt_showcase') : alert.simulated ? t('act_halt_hint') : t('act_halt_real')}</small></span></button>
     </section>
   </div>;
 }

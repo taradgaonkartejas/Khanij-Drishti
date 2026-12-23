@@ -21,6 +21,7 @@ import psycopg
 
 from .aois import AOIS, bbox
 from .config import APP_DATA_DIR, DATA_DIR, DATABASE_URL, SYNTH_DIR
+from .before_after import sync_showcase_leases
 from .lease_import import demo_districts, in_demo, simulated_allowed, sync_real_leases
 from .leases import lease_features
 
@@ -102,7 +103,8 @@ def load_leases(cur):
              p["approved_annual_quota_t"], p["approved_monthly_quota_t"], p["planted_scenario"], p["simulated"], json.dumps(f["geometry"])),
         )
     # REAL leases with a published outline (app/reference_leases/, 14_app_data/leases/) are audited too.
-    return len(feats) + sync_real_leases(cur)
+    # SHOWCASE: demo leases of the before/after pack (app/before_after.py), in the pseudo-district 'Showcase'.
+    return len(feats) + sync_real_leases(cur) + sync_showcase_leases(cur)
 
 
 ALERT_COLS = ["alert_id", "permit_id", "aoi", "district", "state", "mineral", "measured_volume_m3",

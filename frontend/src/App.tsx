@@ -37,6 +37,8 @@ export default function App() {
   }, [theme]);
   useEffect(() => { localStorage.setItem('kd-district', district); }, [district]);
   useEffect(() => { localStorage.setItem('kd-guided', String(guided)); }, [guided]);
+  // The before/after showcase sites live only in the guided inboxes.
+  useEffect(() => { if (!guided && district === 'Showcase') setDistrict(''); }, [guided, district]);
   useEffect(() => { localStorage.setItem('kd-sidebar-collapsed-v3', String(sidebarCollapsed)); }, [sidebarCollapsed]);
 
   return (

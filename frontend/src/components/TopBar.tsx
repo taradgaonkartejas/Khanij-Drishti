@@ -49,6 +49,7 @@ export function TopBar({ role, onRole, view, theme, onTheme, search, onSearch, d
           <select value={district} onChange={(e) => onDistrict(e.target.value)} aria-label={t('district_select')}>
             <option value="">{t('all_districts')}</option>
             {DISTRICTS.map((d) => <option key={d} value={d}>{d}</option>)}
+            {guided && <option value="Showcase">{t('district_showcase')}</option>}
           </select>
         </label>
         <label className="role-preview"><span>{t('role_preview')}</span>

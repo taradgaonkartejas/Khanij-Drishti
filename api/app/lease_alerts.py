@@ -18,6 +18,7 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
+from . import before_after
 from .audit import lease_audit
 from .cases import NotFound, WorkflowError, _audit, create_case, decide_halt, lease_risk
 from .reconcile import verify_lease
@@ -26,7 +27,7 @@ from .storage import get_object, put_derived_object
 
 OPEN = ("officer_review", "field_check", "awaiting_collector")
 OWNER = {"officer_review": "officer", "field_check": "squad", "awaiting_collector": "collector"}
-OFFICER_STEPS = ("alert", "boundary", "volume", "records", "environment", "decide")
+OFFICER_STEPS = ("alert", "boundary", "ground", "volume", "records", "environment", "decide")
 SQUAD_CHECKS = ("digging_seen", "machines_present", "vehicles_loading", "pillars_found")
 PHOTO_MAX_BYTES = 15 * 1024 * 1024
 PHOTO_TYPES = {b"\xff\xd8\xff": ("image/jpeg", "jpg"), b"\x89PNG": ("image/png", "png")}
@@ -47,7 +48,13 @@ def _reason(lease: dict, risk: dict | None) -> dict[str, Any]:
 def scan(district: str | None = None) -> dict[str, Any]:
     """Raise an alert for each lease with change or a met halt rule and no open alert. Idempotent."""
     created, skipped = [], []
+    if district in (None, before_after.SHOWCASE):
+        _scan_showcase(created, skipped)
+    if district == before_after.SHOWCASE:
+        return {"created": created, "already_open": skipped}
     for lease in lease_audit(district=district)["leases"]:
+        if lease["district"] == before_after.SHOWCASE:
+            continue                              # raised from the before/after pack, below
         risk = None
         if lease["simulated"]:
             try:
@@ -74,13 +81,40 @@ def scan(district: str | None = None) -> dict[str, Any]:
     return {"created": created, "already_open": skipped}
 
 
+def _raise(cur, lease_id: str, district: str, reason: dict) -> str:
+    cur.execute("SELECT 'LA-' || lpad(nextval('lease_alert_seq')::text, 4, '0') AS id")
+    alert_id = cur.fetchone()["id"]
+    cur.execute("INSERT INTO lease_alerts (alert_id, lease_id, district, reason) VALUES (%s,%s,%s,%s)",
+                (alert_id, lease_id, district, Jsonb(reason)))
+    _audit(cur, "system", "lease_alert", alert_id, "raised", {"lease_id": lease_id, "to": "officer_review"})
+    return alert_id
+
+
+def _scan_showcase(created: list, skipped: list) -> None:
+    """Showcase sites: one alert per demo lease with dug outlines in the before/after pack."""
+    for site in before_after.sites():
+        if not site["showcase"] or not site.get("digging"):
+            continue
+        with cursor() as cur:
+            cur.execute("SELECT 1 FROM leases WHERE lease_id=%s", (site["lease_id"],))
+            if not cur.fetchone():
+                continue
+            cur.execute("SELECT alert_id FROM lease_alerts WHERE lease_id=%s AND stage = ANY(%s)",
+                        (site["lease_id"], list(OPEN)))
+            if cur.fetchone():
+                skipped.append(site["lease_id"])
+                continue
+            alert_id = _raise(cur, site["lease_id"], before_after.SHOWCASE, before_after.showcase_reason(site))
+        created.append({"alert_id": alert_id, "lease_id": site["lease_id"]})
+
+
 SUMMARY_SQL = """
 SELECT a.alert_id, a.lease_id, a.district, a.stage, a.reason, a.field_request, a.outcome, a.closed_note,
        a.collector_reviewed, a.case_id, a.returned_note, a.created_at, a.updated_at,
        (a.field_report IS NOT NULL) AS has_field_report,
        l.lessee, l.mineral, l.simulated, l.boundary_quality
 FROM lease_alerts a JOIN leases l USING (lease_id)
-WHERE (%(d)s::text IS NULL OR a.district = %(d)s::text) AND {where}
+WHERE ((%(d)s::text IS NULL AND a.district <> 'Showcase') OR a.district = %(d)s::text) AND {where}
 ORDER BY coalesce((a.reason->>'risk_score')::float, 0) DESC, (a.reason->>'outside_change_m2')::float DESC NULLS LAST,
          a.updated_at DESC
 """
@@ -106,6 +140,7 @@ def get_alert(alert_id: str) -> dict[str, Any]:
     if not a:
         raise NotFound("lease alert not found")
     a["owner_role"] = OWNER.get(a["stage"])
+    a["has_before_after"] = before_after.site_for_lease(a["lease_id"]) is not None
     a["field_photos"] = [{k: v for k, v in p.items() if k != "object_key"} for p in a.get("field_photos") or []]
     a["history"] = rows("""SELECT at, actor, action, detail FROM audit_log
                            WHERE entity='lease_alert' AND entity_id=%s ORDER BY at, event_id""", (alert_id,))
@@ -115,7 +150,7 @@ def get_alert(alert_id: str) -> dict[str, Any]:
 def _ensure_case(a: dict, actor: str) -> str | None:
     """Open the case and its hashed evidence file when the officer starts on an alert, so nothing is lost if they
     stop halfway. Real leases have no records connected, so they get no case (the alert history still logs all)."""
-    if a.get("case_id") or not a["simulated"]:
+    if a.get("case_id") or not a["simulated"] or a.get("boundary_quality") == "showcase":
         return a.get("case_id")
     try:
         case = create_case(a["lease_id"], actor,
@@ -207,6 +242,9 @@ def act(alert_id: str, action: str, actor: str | None = None, note: str | None =
     elif action == "recommend_halt":               # officer: send to the Collector
         need("officer_review")
         n = need_note("recommend a halt")
+        if a.get("boundary_quality") == "showcase":
+            raise WorkflowError("This is a showcase site: its after image and lease are SIMULATED and no dispatch "
+                                "records exist, so a halt cannot be recommended. Close it or send it to the flying squad.")
         if not a["simulated"]:
             raise WorkflowError("Dispatch and production records are not connected for real leases, so a halt "
                                 "cannot be recommended here. Close the alert or send it to the flying squad.")

@@ -24,7 +24,7 @@ from .aois import AOIS
 from .audit import lease_audit
 from .reconcile import LeaseNotFound, RecordsUnavailable, verify_lease
 from . import cases as case_flow
-from . import land_ai, lease_alerts, lease_volume
+from . import before_after, land_ai, lease_alerts, lease_volume
 from .terrain import TerrainInputError
 from fastapi.responses import PlainTextResponse
 from .change import DEFAULT_PARAMETERS as CHANGE_DEFAULTS
@@ -569,6 +569,30 @@ def reference_leases(aoi: Optional[str] = None, district: Optional[str] = None):
     reconciliation and halt workflow runs on the SIMULATED leases."""
     where, params = _where({"aoi_id": aoi, "district": district})
     return feature_collection("SELECT * FROM reference_leases", where, params, "ORDER BY lease_id")
+
+
+@app.get("/before-after", summary="Before/after evidence sites (photo, infrared, ground type, dug outlines)")
+def before_after_sites():
+    """From 14_app_data/before_after/index.json. Each image says whether it is SIMULATED; showcase sites carry a
+    demo lease (district 'Showcase'), the others belong to a real lease."""
+    return {"sites": before_after.sites(), "showcase_district": before_after.SHOWCASE}
+
+
+@app.get("/before-after/files/{site}/{name}", summary="One before/after image")
+def before_after_file(site: str, name: str):
+    p = before_after.file_path(f"{site}/{name}")
+    if p is None:
+        raise HTTPException(404, "file not found")
+    media = "image/png" if p.suffix == ".png" else "image/jpeg"
+    return Response(content=p.read_bytes(), media_type=media, headers={"Cache-Control": "private, max-age=3600"})
+
+
+@app.get("/leases/{lease_id}/before-after", summary="The before/after evidence site for one lease, if any")
+def lease_before_after(lease_id: str):
+    site = before_after.site_for_lease(lease_id)
+    if site is None:
+        raise HTTPException(404, "no before/after site for this lease")
+    return site
 
 
 @app.get("/osm-mines", summary="REAL mine footprints from OpenStreetMap on a past date (not lease boundaries)")

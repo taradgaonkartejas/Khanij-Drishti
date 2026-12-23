@@ -23,7 +23,7 @@ def _inr_cr(v: float) -> str:
 
 def build_report_data(district: str | None, start: str, end: str) -> dict[str, Any]:
     ids = [r["lease_id"] for r in rows(
-        "SELECT lease_id FROM leases WHERE simulated AND (%(d)s::text IS NULL OR district=%(d)s::text) ORDER BY lease_id",
+        "SELECT lease_id FROM leases WHERE simulated AND coalesce(boundary_quality, '') <> 'showcase' AND (%(d)s::text IS NULL OR district=%(d)s::text) ORDER BY lease_id",
         {"d": district})]
     leases = []
     for lid in ids:

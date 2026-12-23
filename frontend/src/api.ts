@@ -273,10 +273,10 @@ export const envApi = {
 
 // ---- Step-by-step flow per lease alert (DATA_CONTRACT section 16)
 export type AlertStage = 'officer_review' | 'field_check' | 'awaiting_collector' | 'order_issued' | 'closed';
-export type OfficerStep = 'alert' | 'boundary' | 'volume' | 'records' | 'environment' | 'decide';
+export type OfficerStep = 'alert' | 'boundary' | 'ground' | 'volume' | 'records' | 'environment' | 'decide';
 export interface AlertReason {
   flags: string[]; outside_change_m2: number; inside_change_m2: number; change_job_id: string | null; simulated: boolean;
-  risk_score?: number; risk_level?: string; halt_basis?: string[];
+  risk_score?: number; risk_level?: string; halt_basis?: string[]; source?: string; site_id?: string; vehicles?: number;
 }
 export interface LeaseAlertSummary {
   alert_id: string; lease_id: string; district: string | null; stage: AlertStage; reason: AlertReason;
@@ -297,7 +297,7 @@ export interface FieldReport {
 export interface LeaseAlert extends Omit<LeaseAlertSummary, 'has_field_report'> {
   steps: Partial<Record<OfficerStep, { answer: string | null; note: string | null; by: string }>>;
   field_report: FieldReport | null; field_photos: FieldPhoto[]; rec_id: string | null; owner_role: 'officer' | 'squad' | 'collector' | null;
-  valid_from: string | null; valid_to: string | null;
+  valid_from: string | null; valid_to: string | null; has_before_after?: boolean;
   history: { at: string; actor: string; action: string; detail: Record<string, unknown> }[];
 }
 export interface FieldPhoto {
@@ -327,4 +327,21 @@ export const alertApi = {
     }
     return res.json() as Promise<FieldPhoto>;
   },
+};
+
+// ---- Before/after evidence sites (photo, infrared, ground type, dug outlines); most "after" images are SIMULATED
+export interface BeforeAfterImage { photo: string; url: string | null; date: string | null; simulated: boolean }
+export interface BeforeAfterSite {
+  id: string; kind: 'mine' | 'sand'; name: string; mineral: string; district: string; state: string;
+  bounds: [number, number, number, number]; before: BeforeAfterImage; after: BeforeAfterImage;
+  source: string; bands: number; pixel_m: number; showcase: boolean; lease_id: string | null;
+  lease: { id: string; demo: boolean; geometry: Polygon | MultiPolygon; operator?: string; quality?: string };
+  digging: { geometry: Polygon | MultiPolygon; area_ha: number; outside_ha: number }[];
+  vehicles: { type: string; score: number; geometry: Polygon | MultiPolygon }[];
+  hyper?: { kinds: string[]; colours: string[]; infrared: { before: string | null; after: string | null };
+    ground: { before: string | null; after: string | null } };
+}
+export const beforeAfterApi = {
+  forLease: (leaseId: string) => get<BeforeAfterSite>(`/leases/${encodeURIComponent(leaseId)}/before-after`),
+  fileUrl: (url: string | null) => (url ? `${BASE}${url}` : null),
 };
