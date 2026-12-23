@@ -175,14 +175,14 @@ function OfficerCase({ alertId, district, theme, officer, onExit }: {
   // Showcase sites (before/after pack, SIMULATED) have only the ground-type evidence; the Ground type step shows
   // only where a before/after site exists for the lease.
   const skipped = useMemo(() => new Set<OfficerStep>(alert && !alert.simulated ? ['records', 'environment'] : []), [alert]);
-  // An alert raised from a before/after pair (hyperspectral / LISS-IV) has no Sentinel-2 change run, so its first step is
-  // the Hyperspectral check that found it, in place of the change-review map.
+  // An alert raised from a before/after pair (hyperspectral / LISS-IV) opens on the Hyperspectral check that found it;
+  // the Sentinel-2 change map follows as the second look.
   const steps = useMemo(() => {
     if (!alert) return STEPS;
     if (isShowcase(alert)) return ['ground', 'decide'] as OfficerStep[];
     const list = STEPS.filter((s) => !skipped.has(s) && (s !== 'ground' || alert.has_before_after));
     return alert.reason.source === 'before_after' && alert.has_before_after
-      ? ['ground' as OfficerStep, ...list.filter((s) => s !== 'alert' && s !== 'ground')] : list;
+      ? ['ground' as OfficerStep, ...list.filter((s) => s !== 'ground')] : list;
   }, [alert, skipped]);
   useEffect(() => { if (alert && !steps.includes(step)) setStep(steps[0]); }, [alert, steps, step]);
   const idx = steps.indexOf(step);

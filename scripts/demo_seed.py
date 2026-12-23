@@ -33,6 +33,9 @@ PAIRS = {
     "MH_Chandrapur_coal": ("S2_2024-01-08_cc0.tif", "S2_2025-12-28_cc0.tif", "baseline"),
     "MH_Surjagarh_Gadchiroli_iron": ("S2_2024-01-08_cc0.tif", "S2_2025-12-28_cc0.tif", "baseline"),
     "MH_Nagpur_manganese": ("S2_2024-01-13_cc0.tif", "S2_2025-12-13_cc0.tif", "baseline"),
+    # Hyperspectral-check sites (real leases from OSM outlines): same-season Sentinel-2 pairs, two years apart.
+    "JH_Jharia_coal": ("S2_2023-12-13_cc0.tif", "S2_2025-12-12_cc0.tif", "baseline"),
+    "RJ_Zawar_zinc": ("S2_2024-01-07_cc0.tif", "S2_2025-12-12_cc0.tif", "baseline"),
 }
 OUT = ROOT / "data" / "demo"
 failures: list[str] = []
@@ -158,6 +161,9 @@ def main() -> int:
         raised = call("POST", f"/lease-alerts/scan?district={district}")
         check(f"lease alerts raised ({district})", bool(raised["created"] or raised["already_open"]),
               f"{len(raised['created'])} new, {len(raised['already_open'])} already open")
+    for district in ("Dhanbad", "Udaipur"):  # hyperspectral-check sites: an alert only where change was found
+        raised = call("POST", f"/lease-alerts/scan?district={district}")
+        print(f"  [info] lease alerts ({district}): {len(raised['created'])} new, {len(raised['already_open'])} already open")
     stage_demo_alerts()
     scan = call("POST", "/halt-recommendations/scan")
     pending = call("GET", "/halt-recommendations?status=pending")
