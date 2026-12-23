@@ -175,8 +175,15 @@ function OfficerCase({ alertId, district, theme, officer, onExit }: {
   // Showcase sites (before/after pack, SIMULATED) have only the ground-type evidence; the Ground type step shows
   // only where a before/after site exists for the lease.
   const skipped = useMemo(() => new Set<OfficerStep>(alert && !alert.simulated ? ['records', 'environment'] : []), [alert]);
-  const steps = useMemo(() => !alert ? STEPS : isShowcase(alert) ? ['ground', 'decide'] as OfficerStep[]
-    : STEPS.filter((s) => !skipped.has(s) && (s !== 'ground' || alert.has_before_after)), [alert, skipped]);
+  // An alert raised from a before/after pair (hyperspectral / LISS-IV) has no Sentinel-2 change run, so its first step is
+  // the Hyperspectral check that found it, in place of the change-review map.
+  const steps = useMemo(() => {
+    if (!alert) return STEPS;
+    if (isShowcase(alert)) return ['ground', 'decide'] as OfficerStep[];
+    const list = STEPS.filter((s) => !skipped.has(s) && (s !== 'ground' || alert.has_before_after));
+    return alert.reason.source === 'before_after' && alert.has_before_after
+      ? ['ground' as OfficerStep, ...list.filter((s) => s !== 'alert' && s !== 'ground')] : list;
+  }, [alert, skipped]);
   useEffect(() => { if (alert && !steps.includes(step)) setStep(steps[0]); }, [alert, steps, step]);
   const idx = steps.indexOf(step);
   useEffect(() => {
@@ -242,7 +249,7 @@ function OfficerCase({ alertId, district, theme, officer, onExit }: {
         {step === 'volume' && <TerrainWorkbench theme={theme} leaseId={lease} officer={officer} onLease={noop} onOpen={noop} />}
         {step === 'records' && <Reconciliation district={scope} leaseId={lease} onLease={noop} />}
         {step === 'environment' && <Environment district={scope} officer={officer} leaseId={lease} onLease={noop} />}
-        {step === 'decide' && <DecidePanel alert={alert} officer={officer} onDone={onExit} onError={setError} />}
+        {step === 'decide' && <DecidePanel alert={alert} steps={steps} officer={officer} onDone={onExit} onError={setError} />}
       </Suspense>
     </div>
     {step !== 'decide' && <footer className="guided-foot">
@@ -432,7 +439,8 @@ function SquadVisit({ alertId, onExit }: { alertId: string; onExit: (msg: string
   </section>;
 }
 
-function DecidePanel({ alert, officer, onDone, onError }: {
+function DecidePanel({ alert, steps, officer, onDone, onError }: {
+  steps: OfficerStep[];
   alert: LeaseAlert; officer: string; onDone: (msg: string) => void; onError: (e: string | null) => void;
 }) {
   const { t } = useI18n();
@@ -462,7 +470,7 @@ function DecidePanel({ alert, officer, onDone, onError }: {
       </ul>}
       <h3>{t('decide_answers')}</h3>
       <ul className="decide-answers">
-        {STEPS.filter((s) => s !== 'decide' && (alert.steps?.[s] || (isShowcase(alert) ? s === 'ground' : s !== 'ground' || alert.has_before_after))).map((s) => {
+        {steps.filter((s) => s !== 'decide').map((s) => {
           const a = alert.steps?.[s];
           return <li key={s}><span>{t(`step_${s}` as Key)}</span>
             <b>{a?.answer ? t(`ans_${a.answer}` as Key) : '–'}</b>{a?.note && <small>{a.note}</small>}</li>;
