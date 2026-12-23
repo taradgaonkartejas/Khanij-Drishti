@@ -36,7 +36,8 @@ PREFIX = "sentinel-s2-l2a-cogs"
 BANDS = ["B02", "B03", "B04", "B08", "B8A", "B11", "B12"]
 L2A_OFFSET = 1000
 CLOUD_SCL = {3, 8, 9, 10}          # shadow, cloud medium/high, cirrus
-MGRS = {"MH_Nagpur_manganese": "44QLJ", "MH_Chandrapur_coal": "44QLH", "MH_Surjagarh_Gadchiroli_iron": "44QMG"}
+MGRS = {"MH_Nagpur_manganese": "44QLJ", "MH_Chandrapur_coal": "44QLH", "MH_Surjagarh_Gadchiroli_iron": "44QMG",
+        "OD_Joda_Barbil_iron": "45QUE", "RJ_Zawar_zinc": "43QCG"}
 
 
 def _get(url: str) -> bytes:

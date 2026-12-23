@@ -37,10 +37,10 @@ OUT = ROOT / "data" / "05c_hyperspectral"
 HALF = 0.08
 EXTRA = {  # belts flown in the 2016 India campaign that are not data-pack AOIs (centre lon, lat)
     "KA_Hutti_gold": (76.650, 16.200),
-    "RJ_Zawar_zinc": (73.700, 24.350),
 }
 MINING_AOIS = ["MH_Chandrapur_coal", "MH_Surjagarh_Gadchiroli_iron", "MH_Nagpur_manganese", "JH_Jharia_coal",
-               "CG_Korba_Gevra_coal", "OD_Joda_Barbil_iron", "KA_Bellary_Sandur_iron", "GA_Bicholim_iron", *EXTRA]
+               "CG_Korba_Gevra_coal", "OD_Joda_Barbil_iron", "KA_Bellary_Sandur_iron", "GA_Bicholim_iron",
+               "RJ_Zawar_zinc", *EXTRA]
 
 
 WIDEN = 0.0  # --widen: extra degrees around each AOI box when searching (district-scale look)

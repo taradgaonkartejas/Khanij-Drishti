@@ -21,6 +21,8 @@ AOIS = {
     # DGM Nagpur district demo (Phase 5).
     "MH_Surjagarh_Gadchiroli_iron": dict(state="Maharashtra", district="Gadchiroli", commodity="iron ore", center=(80.370, 19.630)),
     "MH_Nagpur_manganese":        dict(state="Maharashtra", district="Nagpur", commodity="manganese ore", center=(79.270, 21.410)),
+    # Hyperspectral reference belt (23 Dec 2026): Hindustan Zinc's Zawar mines, flown by AVIRIS-NG on 2 Feb 2016.
+    "RJ_Zawar_zinc":              dict(state="Rajasthan", district="Udaipur", commodity="zinc-lead ore", center=(73.715, 24.355)),
 }
 HALF = 0.06
 

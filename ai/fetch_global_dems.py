@@ -1,4 +1,4 @@
-"""Fetch free global DEMs (Copernicus GLO-30, SRTM GL1) for the two DGM demo AOIs into data/04_dem/<aoi>/.
+"""Fetch free global DEMs (Copernicus GLO-30, SRTM GL1) for the AOIs the data pack lacks (two DGM demo AOIs + Zawar) into data/04_dem/<aoi>/.
 
 Both come from AWS open data (no login). Same grid and naming as the data pack: EPSG:4326, 1 arc-second,
 AOI centre +/- 0.06 deg, float32, nodata -9999. Usage: python ai/fetch_global_dems.py
@@ -8,13 +8,14 @@ from rasterio.windows import from_bounds
 from rasterio.transform import from_origin
 from rasterio.io import MemoryFile
 os.environ["GDAL_DISABLE_READDIR_ON_OPEN"]="EMPTY_DIR"
-AOIS={"MH_Nagpur_manganese":(79.270,21.410),"MH_Surjagarh_Gadchiroli_iron":(80.370,19.630)}
-H=0.06; R=1/3600; OUT=str(pathlib.Path(__file__).resolve().parents[1]/"data"/"04_dem")
+AOIS={"MH_Nagpur_manganese":(79.270,21.410),"MH_Surjagarh_Gadchiroli_iron":(80.370,19.630),"RJ_Zawar_zinc":(73.715,24.355)}
+H=0.06; R=1/3600; OUT=os.environ.get("DEM_OUT") or str(pathlib.Path(__file__).resolve().parents[1]/"data"/"04_dem")
 def write(path,a,b):
     prof=dict(driver="GTiff",dtype="float32",count=1,crs="EPSG:4326",nodata=-9999.0,compress="deflate",
               width=a.shape[1],height=a.shape[0],transform=from_origin(b[0],b[3],R,R))
     with rasterio.open(path,"w",**prof) as d: d.write(a.astype("float32"),1); d.update_tags(AREA_OR_POINT="Area")
 for aoi,(lon,lat) in AOIS.items():
+    if os.environ.get("DEM_AOI") and aoi!=os.environ["DEM_AOI"]: continue
     b=(round(lon-H,4),round(lat-H,4),round(lon+H,4),round(lat+H,4)); n=round(2*H/R)
     os.makedirs(f"{OUT}/{aoi}",exist_ok=True)
     la,lo=int(np.floor(lat)),int(np.floor(lon))
