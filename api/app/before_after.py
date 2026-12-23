@@ -54,6 +54,9 @@ def _public(site: dict[str, Any]) -> dict[str, Any]:
     for side in ("before", "after"):
         if s.get(side):
             s[side]["url"] = _url(s[side].get("photo"))
+    for side in ("before", "after"):
+        if (s.get("liss") or {}).get(side):
+            s["liss"][side]["url"] = _url(s["liss"][side].get("photo"))
     h = s.get("hyper")
     if h:
         for k in ("infrared", "ground"):

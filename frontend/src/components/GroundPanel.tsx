@@ -4,7 +4,7 @@ import type { MultiPolygon, Polygon, Position } from 'geojson';
 import { beforeAfterApi, type BeforeAfterSite } from '../api';
 import { useI18n } from '../i18n';
 
-type Mode = 'photo' | 'infrared' | 'ground';
+type Mode = 'photo' | 'infrared' | 'ground' | 'liss';
 const VB = 1000;
 
 /** Lon/lat to the image's 0..1000 box (the images are north-up and cover `bounds` exactly). */
@@ -27,7 +27,9 @@ export default function GroundPanel({ leaseId, compact = false }: { leaseId: str
     setSite(undefined);
     beforeAfterApi.forLease(leaseId).then(setSite).catch(() => setSite(null));
   }, [leaseId]);
-  useEffect(() => { if (site && !site.hyper && mode !== 'photo') setMode('photo'); }, [site, mode]);
+  useEffect(() => {
+    if (site && ((!site.hyper && (mode === 'infrared' || mode === 'ground')) || (!site.liss && mode === 'liss'))) setMode('photo');
+  }, [site, mode]);
 
   const shapes = useMemo(() => site ? {
     lease: site.lease?.geometry ? pathOf(site.lease.geometry, site.bounds) : null,
@@ -39,24 +41,27 @@ export default function GroundPanel({ leaseId, compact = false }: { leaseId: str
   if (site === null || !shapes) return <div className="pane-empty">{t('ground_none')}</div>;
 
   const src = (side: 'before' | 'after') => beforeAfterApi.fileUrl(
-    mode === 'photo' ? site[side].url : mode === 'infrared' ? site.hyper?.infrared[side] ?? null : site.hyper?.ground[side] ?? null);
+    mode === 'photo' ? site[side].url : mode === 'liss' ? site.liss?.[side].url ?? null
+      : mode === 'infrared' ? site.hyper?.infrared[side] ?? null : site.hyper?.ground[side] ?? null);
+  const pair = mode === 'liss' && site.liss ? site.liss : site;
+  const off = (m: Mode) => (m === 'liss' ? !site.liss : m !== 'photo' && !site.hyper);
   const total = site.digging.reduce((a, d) => a + d.area_ha, 0);
   const outside = site.digging.reduce((a, d) => a + d.outside_ha, 0);
   const f1 = (v: number) => v.toLocaleString('en-IN', { maximumFractionDigits: 1 });
-  const dateOf = (side: 'before' | 'after') => site[side].date ?? t('ground_date_simulated');
+  const dateOf = (side: 'before' | 'after') => pair[side].date ?? t('ground_date_simulated');
 
   return <div className={`ground-panel ${compact ? 'compact' : ''}`}>
     <main className="pane map-pane swipe-pane" aria-label={t('before_after')}>
       <div className="swipe-toolbar">
         <div className="seg" role="radiogroup" aria-label={t('ground_view')}>
-          {(['photo', 'infrared', 'ground'] as Mode[]).map((m) => <button key={m} type="button" role="radio" aria-checked={mode === m}
-            className={mode === m ? 'on' : ''} disabled={m !== 'photo' && !site.hyper} onClick={() => setMode(m)}
-            title={m !== 'photo' && !site.hyper ? t('ground_hyper_only') : undefined}>{t(`ground_mode_${m}` as never)}</button>)}
+          {(['photo', 'infrared', 'ground', 'liss'] as Mode[]).filter((m) => m !== 'liss' || site.liss).map((m) => <button key={m} type="button" role="radio" aria-checked={mode === m}
+            className={mode === m ? 'on' : ''} disabled={off(m)} onClick={() => setMode(m)}
+            title={off(m) ? t('ground_hyper_only') : undefined}>{t(`ground_mode_${m}` as never)}</button>)}
         </div>
         <span className="swipe-dates"><Satellite size={14} />{t('before')} <b>{dateOf('before')}</b>
-          {site.before.simulated ? <em className="tag sim">{t('simulated')}</em> : <em className="tag real">{t('ground_real_image')}</em>}
+          {pair.before.simulated ? <em className="tag sim">{t('simulated')}</em> : <em className="tag real">{t('ground_real_image')}</em>}
           · {t('after')} <b>{dateOf('after')}</b>
-          {site.after.simulated ? <em className="tag sim">{t('simulated')}</em> : <em className="tag real">{t('ground_real_image')}</em>}</span>
+          {pair.after.simulated ? <em className="tag sim">{t('simulated')}</em> : <em className="tag real">{t('ground_real_image')}</em>}</span>
       </div>
       <div className="ground-stage">
         <div className="ground-frame">
@@ -94,6 +99,7 @@ export default function GroundPanel({ leaseId, compact = false }: { leaseId: str
         {site.hyper.kinds.map((k, i) => <span key={k} role="listitem"><i style={{ background: site.hyper!.colours[i] }} />{t(`ground_kind_${k}` as never) || k}</span>)}
       </div>}
       {mode === 'infrared' && <p className="muted small">{t('ground_infrared_hint')}</p>}
+      {mode === 'liss' && <p className="muted small">{t('ground_liss_hint')}</p>}
       <p className="muted small">{site.bands > 3 ? `${site.bands} ${t('ground_bands')} · ` : ''}{site.pixel_m} m {t('ground_px')}</p>
       <p className="muted small">{site.source}</p>
       {(site.after.simulated || site.before.simulated) && <div className="sample-notice" role="note"><Info size={16} />

@@ -336,6 +336,7 @@ export interface BeforeAfterSite {
   bounds: [number, number, number, number]; before: BeforeAfterImage; after: BeforeAfterImage;
   source: string; bands: number; pixel_m: number; showcase: boolean; simulated?: boolean; lease_id: string | null;
   method?: string;
+  liss?: { sensor: string; before: BeforeAfterImage; after: BeforeAfterImage };
   lease: { id: string; demo: boolean; geometry: Polygon | MultiPolygon; operator?: string; quality?: string };
   digging: { geometry: Polygon | MultiPolygon; area_ha: number; outside_ha: number }[];
   vehicles: { type: string; score: number; geometry: Polygon | MultiPolygon }[];

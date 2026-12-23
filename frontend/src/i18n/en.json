@@ -840,5 +840,7 @@
   "ground_sim_note": "The after image is SIMULATED from the real before image, to show how new digging would appear.",
   "ground_showcase_note": "Showcase site: the lease and the after image are SIMULATED (the before image is real). No dispatch records exist, so no halt can be recommended.",
   "act_halt_showcase": "Not for showcase sites: lease and after image are simulated",
-  "ground_real_note": "Both images are real but from different sensors: the before is AVIRIS-NG (425 bands, airborne), the after is Sentinel-2 (10 m satellite), taken in different years and seasons. Dug patches are leads to check on the ground, not measurements. The boundary is the mine outline mapped in OpenStreetMap, not the legal lease boundary."
+  "ground_real_note": "Both images are real but from different sensors: the before is AVIRIS-NG (425 bands, airborne), the after is Sentinel-2 (10 m satellite), taken in different years and seasons. Dug patches are leads to check on the ground, not measurements. The boundary is the mine outline mapped in OpenStreetMap, not the legal lease boundary.",
+  "ground_mode_liss": "LISS-IV 5.8 m",
+  "ground_liss_hint": "LISS-IV false colour (ISRO, 5.8 m): plants red, bare ground and dumps grey-blue. A separate real pair, 2024 to 2025."
 }

@@ -59,6 +59,16 @@ class BeforeAfterTests(unittest.TestCase):
         self.assertIsNone(sc["hyper"]["infrared"]["after"])  # "../x.jpg" is refused
         self.assertIsNotNone(before_after.file_path("JH_Jharia_coal/before.jpg"))
         self.assertIsNone(before_after.file_path("../secret.jpg"))
+        idx = before_after.index()
+        idx["sites"][1]["liss"] = {"before": {"photo": "JH_Jharia_coal/liss_before.jpg", "date": "2024-03-05"},
+                                   "after": {"photo": "../liss_after.jpg", "date": "2025-12-12"}}
+        p = config.APP_DATA_DIR / "before_after" / "index.json"
+        p.write_text(json.dumps(idx))
+        import os
+        os.utime(p, (1e9, 3e9))
+        sc = before_after.site_for_lease("JH-DHN-D01-SC")
+        self.assertEqual(sc["liss"]["before"]["url"], "/before-after/files/JH_Jharia_coal/liss_before.jpg")
+        self.assertIsNone(sc["liss"]["after"]["url"])
         self.assertIsNone(before_after.file_path("JH_Jharia_coal/../../secret.jpg"))
 
     def test_showcase_reason(self):

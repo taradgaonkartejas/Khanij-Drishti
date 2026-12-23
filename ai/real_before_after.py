@@ -13,8 +13,8 @@ Inputs (all under data/):
 
 Both images are brought to Sentinel-2 bands (AVIRIS-NG's 425 narrow bands are averaged under each Sentinel-2
 band) and classified with the same rule into water, plants, dark (coal, shadow, wet), bare rock/dump and soil.
-"Dug" = ground that was plants or soil before and is bare rock or dark after, in patches of at least
---min-ha. The two sensors differ (4-8 m vs 10 m, different dates and seasons), so dug patches are leads for a
+"Dug" = ground that was green before (NDVI > 0.30) and is bare after (NDVI < 0.15), in patches of at least
+--min-ha (NDVI is a ratio, so it holds up across the two sensors better than brightness). The two sensors differ (4-8 m vs 10 m, different dates and seasons), so dug patches are leads for a
 person to check, not measurements.
 
 Writes data/14_app_data/before_after/<aoi>/{before,after,infrared_*,ground_*} and replaces the <aoi> entry in
@@ -58,8 +58,11 @@ def newest(paths):
 
 
 def osm_outline(aoi: str, osm_id: str | None, footprint):
-    """The mine outline to centre on: the given OSM way, else the largest open pit inside the AVIRIS-NG line."""
-    from shapely.geometry import shape
+    """The mine outline to centre on: the given OSM way, else the largest open pit inside both the AVIRIS-NG line
+    and the AOI box (the Sentinel-2 and LISS-IV clips only cover the AOI box)."""
+    from shapely.geometry import box, shape
+    from app.aois import bbox
+    footprint = footprint.intersection(box(*bbox(aoi)))
     f = newest((DATA / "14_app_data" / "osm_mines" / aoi).glob("osm_mines_*.geojson"))
     if f is None:
         sys.exit(f"{aoi}: no mine outlines. Run first:  python ai/fetch_osm_mines.py --aoi {aoi}")
@@ -181,6 +184,23 @@ def s2_bands(tif: Path, bounds, px: int) -> np.ndarray:
     return np.stack(out)
 
 
+def liss_pair(aoi: str, bounds, px: int, min_cover: float = 0.8):
+    """The earliest and latest LISS-IV scenes (ai/prepare_liss4.py) covering the window: false colour, 5.8 m."""
+    import rasterio
+    scenes = []
+    for f in sorted((DATA / "05b_liss4" / aoi).glob("L4_*.tif")):
+        with rasterio.open(f) as ds:
+            img = np.stack([warp(ds, [i], [1.0], bounds, px) for i in (3, 2, 1)])     # NIR, red, green
+        cover = float(np.isfinite(img).all(0).mean())
+        if cover >= min_cover:
+            scenes.append((f.name[3:13], img))
+        else:
+            print(f"  LISS-IV {f.name}: covers {cover:.0%} of the window, skipped")
+    if len(scenes) < 2 or scenes[0][0] == scenes[-1][0]:
+        return None
+    return scenes[0], scenes[-1]
+
+
 # ---------------------------------------------------------------- products
 def classify(b: np.ndarray) -> np.ndarray:
     """0 water, 1 plants, 2 dark, 3 rock/dump, 4 soil, 255 no data. Same rule for both sensors."""
@@ -226,13 +246,26 @@ def ground_png(cls: np.ndarray) -> np.ndarray:
     return rgba
 
 
-def dug_patches(before: np.ndarray, after: np.ndarray, bounds, px: int, min_ha: float, lease):
+def ndvi(b: np.ndarray) -> np.ndarray:
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return (b[3] - b[2]) / (b[3] + b[2])
+
+
+def cleared(b: np.ndarray, s: np.ndarray, cb: np.ndarray, ca: np.ndarray, k: int) -> np.ndarray:
+    """Vegetation cleared to bare ground: green before (NDVI > 0.30), bare after (NDVI < 0.15), not water. NDVI is a
+    ratio, so it compares across the two sensors far better than brightness does."""
+    from scipy import ndimage
+    nb = ndimage.uniform_filter(np.nan_to_num(ndvi(b), nan=0), k)
+    na = ndimage.uniform_filter(np.nan_to_num(ndvi(s), nan=1), k)
+    return (nb > 0.30) & (na < 0.15) & (cb != 0) & (ca != 0) & (cb != 255) & (ca != 255)
+
+
+def dug_patches(mask: np.ndarray, bounds, px: int, min_ha: float, lease):
     from rasterio.features import shapes
     from rasterio.transform import from_bounds
     from scipy import ndimage
     import shapely
     from shapely.geometry import mapping, shape
-    mask = np.isin(before, (1, 4)) & np.isin(after, (2, 3))
     mask = ndimage.binary_opening(mask, iterations=2)
     t = from_bounds(*bounds, px, px)
     lat = (bounds[1] + bounds[3]) / 2
@@ -241,7 +274,7 @@ def dug_patches(before: np.ndarray, after: np.ndarray, bounds, px: int, min_ha: 
     lease_m = to_m(lease)
     out = []
     for geom, v in shapes(mask.astype("uint8"), mask=mask, transform=t):
-        g = shape(geom).simplify(0.6 * (bounds[2] - bounds[0]) / px)
+        g = shape(geom).simplify(2.0 * (bounds[2] - bounds[0]) / px)
         gm = to_m(g)
         ha = gm.area / 1e4
         if ha < min_ha:
@@ -307,13 +340,20 @@ def main() -> int:
         both = np.isfinite(b).all(0) & np.isfinite(s).all(0)
         cb[~both] = 255
         ca[~both] = 255
-        digging = dug_patches(cb, ca, bounds, a.px, a.min_ha, outline)
+        digging = dug_patches(cleared(b, s, cb, ca, k), bounds, a.px, a.min_ha, outline)
 
         d = OUT / aoi
         d.mkdir(parents=True, exist_ok=True)
         for name, img in (("before.jpg", stretch(b, (2, 1, 0))), ("after.jpg", stretch(s, (2, 1, 0))),
                           ("infrared_before.jpg", stretch(b, (3, 2, 1))), ("infrared_after.jpg", stretch(s, (3, 2, 1)))):
             Image.fromarray(img).save(d / name, quality=90)
+        liss = liss_pair(aoi, bounds, a.px)
+        if liss:
+            for side, (dt, img) in zip(("before", "after"), liss):
+                Image.fromarray(stretch(img, (0, 1, 2))).save(d / f"liss_{side}.jpg", quality=90)
+            print(f"  LISS-IV pair {liss[0][0]} -> {liss[1][0]}")
+        else:
+            print(f"  no LISS-IV pair covers the window (prepare_liss4.py --aoi {aoi} after downloading)")
         Image.fromarray(ground_png(cb)).save(d / "ground_before.png")
         Image.fromarray(ground_png(ca)).save(d / "ground_after.png")
 
@@ -332,14 +372,18 @@ def main() -> int:
             "source": f"Before: {CREDIT_AVNG}. After: {CREDIT_S2}. {CREDIT_OSM}.",
             "bands": 425, "pixel_m": round(pixel_m, 1),
             "digging": digging, "vehicles": [],
-            "method": ("Both images brought to Sentinel-2 bands and classified with one rule; dug = plants or soil "
-                       "before, bare rock or dark after, patches of at least "
+            "method": ("Both images brought to Sentinel-2 bands; dug = green before (NDVI > 0.30) and bare after "
+                       "(NDVI < 0.15), patches of at least "
                        f"{a.min_ha} ha. Different sensors and seasons: leads to check, not measurements."),
             "hyper": {"kinds": KINDS, "colours": COLOURS,
                       "infrared": {"before": f"{aoi}/infrared_before.jpg", "after": f"{aoi}/infrared_after.jpg"},
                       "ground": {"before": f"{aoi}/ground_before.png", "after": f"{aoi}/ground_after.png"}},
             "inputs": {"before": avng.name, "after": s2.name, "outline": osm_file.name},
         }
+        if liss:
+            site["liss"] = {"sensor": "LISS-IV 5.8 m (ResourceSat-2/2A, ISRO NRSC Bhoonidhi), false colour",
+                            "before": {"photo": f"{aoi}/liss_before.jpg", "date": liss[0][0], "simulated": False},
+                            "after": {"photo": f"{aoi}/liss_after.jpg", "date": liss[1][0], "simulated": False}}
         index["sites"] = [x for x in index.get("sites", []) if x.get("id") != aoi] + [site]
         tot = sum(x["area_ha"] for x in digging)
         out = sum(x["outside_ha"] for x in digging)
