@@ -18,6 +18,7 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
+from . import picture_sites
 from .audit import lease_audit
 from .cases import NotFound, WorkflowError, _audit, create_case, decide_halt, lease_risk
 from .reconcile import verify_lease
@@ -26,7 +27,7 @@ from .storage import get_object, put_derived_object
 
 OPEN = ("officer_review", "field_check", "awaiting_collector")
 OWNER = {"officer_review": "officer", "field_check": "squad", "awaiting_collector": "collector"}
-OFFICER_STEPS = ("alert", "boundary", "volume", "records", "environment", "decide")
+OFFICER_STEPS = ("alert", "spectral", "boundary", "volume", "records", "environment", "decide")
 SQUAD_CHECKS = ("digging_seen", "machines_present", "vehicles_loading", "pillars_found")
 PHOTO_MAX_BYTES = 15 * 1024 * 1024
 PHOTO_TYPES = {b"\xff\xd8\xff": ("image/jpeg", "jpg"), b"\x89PNG": ("image/png", "png")}
@@ -78,10 +79,13 @@ SUMMARY_SQL = """
 SELECT a.alert_id, a.lease_id, a.district, a.stage, a.reason, a.field_request, a.outcome, a.closed_note,
        a.collector_reviewed, a.case_id, a.returned_note, a.created_at, a.updated_at,
        (a.field_report IS NOT NULL) AS has_field_report,
-       l.lessee, l.mineral, l.simulated, l.boundary_quality
-FROM lease_alerts a JOIN leases l USING (lease_id)
-WHERE (%(d)s::text IS NULL OR a.district = %(d)s::text) AND {where}
-ORDER BY coalesce((a.reason->>'risk_score')::float, 0) DESC, (a.reason->>'outside_change_m2')::float DESC NULLS LAST,
+       coalesce(l.lessee, a.reason->>'lessee') AS lessee, coalesce(l.mineral, a.reason->>'mineral') AS mineral,
+       coalesce(l.simulated, (a.reason->>'simulated')::boolean, true) AS simulated,
+       coalesce(l.boundary_quality, a.reason->>'boundary_quality') AS boundary_quality
+FROM lease_alerts a LEFT JOIN leases l USING (lease_id)
+WHERE (l.lease_id IS NOT NULL OR jsonb_exists(a.reason, 'site')) AND (%(d)s::text IS NULL OR a.district = %(d)s::text) AND {where}
+ORDER BY jsonb_exists(a.reason, 'site') DESC, (jsonb_exists(a.reason, 'site') AND a.reason->>'simulated' = 'false') DESC,
+         coalesce((a.reason->>'risk_score')::float, 0) DESC, (a.reason->>'outside_change_m2')::float DESC NULLS LAST,
          a.updated_at DESC
 """
 
@@ -101,8 +105,11 @@ def list_alerts(stage: str | None = None, district: str | None = None, outcome: 
 
 
 def get_alert(alert_id: str) -> dict[str, Any]:
-    a = one("""SELECT a.*, l.lessee, l.mineral, l.simulated, l.boundary_quality, l.valid_from, l.valid_to
-               FROM lease_alerts a JOIN leases l USING (lease_id) WHERE a.alert_id=%s""", (alert_id,))
+    a = one("""SELECT a.*, coalesce(l.lessee, a.reason->>'lessee') AS lessee, coalesce(l.mineral, a.reason->>'mineral') AS mineral,
+                      coalesce(l.simulated, (a.reason->>'simulated')::boolean, true) AS simulated,
+       coalesce(l.boundary_quality, a.reason->>'boundary_quality') AS boundary_quality, l.valid_from, l.valid_to
+               FROM lease_alerts a LEFT JOIN leases l USING (lease_id)
+               WHERE a.alert_id=%s AND (l.lease_id IS NOT NULL OR jsonb_exists(a.reason, 'site'))""", (alert_id,))
     if not a:
         raise NotFound("lease alert not found")
     a["owner_role"] = OWNER.get(a["stage"])
@@ -118,9 +125,11 @@ def _ensure_case(a: dict, actor: str) -> str | None:
     if a.get("case_id") or not a["simulated"]:
         return a.get("case_id")
     try:
-        case = create_case(a["lease_id"], actor,
-                           origin={"type": "lease_alert", "alert_id": a["alert_id"],
-                                   "reason": a["reason"].get("flags")})
+        if a["reason"].get("site"):
+            case = {"case_id": picture_sites.open_case(a, actor)}
+        else:
+            case = create_case(a["lease_id"], actor, origin={"type": "lease_alert", "alert_id": a["alert_id"],
+                                                             "reason": a["reason"].get("flags")})
     except (WorkflowError, NotFound, ValueError, LookupError):  # records missing: the step still saves; approval opens a case
         return None
     a["case_id"] = case["case_id"]
@@ -210,6 +219,14 @@ def act(alert_id: str, action: str, actor: str | None = None, note: str | None =
         if not a["simulated"]:
             raise WorkflowError("Dispatch and production records are not connected for real leases, so a halt "
                                 "cannot be recommended here. Close the alert or send it to the flying squad.")
+        if a["reason"].get("site"):                # picture alert: the evidence is the pictures, there are no records
+            if not a["reason"].get("halt_basis"):
+                raise WorkflowError("No digging was marked outside the lease line, so a halt cannot be recommended.")
+            if not _ensure_case(a, actor):
+                raise WorkflowError("The evidence file could not be made, so this cannot go to the Collector yet.")
+            with cursor() as cur:
+                _move(cur, alert_id, actor, "halt_recommended", "awaiting_collector", {"note": n}, returned_note=None)
+            return get_alert(alert_id)
         risk = lease_risk(a["lease_id"])
         _ensure_case(a, actor)
         with cursor() as cur:
@@ -229,6 +246,11 @@ def act(alert_id: str, action: str, actor: str | None = None, note: str | None =
                   {"note": n, "rec_id": str(rec_id)}, rec_id=str(rec_id), returned_note=None)
     elif action == "approve":                      # Collector: issue the order
         need("awaiting_collector")
+        if a["reason"].get("site"):
+            picture_sites.draft_order(a["case_id"], actor, note or "Approved by the District Collector")
+            with cursor() as cur:
+                _move(cur, alert_id, actor, "order_approved", "order_issued", {"case_id": a["case_id"]}, outcome="order_issued")
+            return get_alert(alert_id)
         res = decide_halt(a["rec_id"], "approve", actor, note or "Approved by the District Collector",
                           case_id=a.get("case_id"))
         with cursor() as cur:
@@ -237,7 +259,8 @@ def act(alert_id: str, action: str, actor: str | None = None, note: str | None =
     elif action == "return":                       # Collector: back to the officer
         need("awaiting_collector")
         n = need_note("return a case to the officer")
-        decide_halt(a["rec_id"], "reject", actor, f"Returned to the mining officer: {n}")
+        if a["rec_id"]:
+            decide_halt(a["rec_id"], "reject", actor, f"Returned to the mining officer: {n}")
         with cursor() as cur:
             _move(cur, alert_id, actor, "returned_to_officer", "officer_review", {"note": n}, rec_id=None,
                   returned_note={"note": n, "by": actor, "from": "collector_return"})
@@ -265,8 +288,9 @@ def act(alert_id: str, action: str, actor: str | None = None, note: str | None =
 def summary(district: str | None = None, start: str = "2024-01", end: str = "2025-12") -> dict[str, Any]:
     """The Collector's one-line district summary: open alerts, royalty at risk, halts approved this month."""
     by_stage = {r["stage"]: r["n"] for r in rows(
-        """SELECT a.stage, count(*)::int AS n FROM lease_alerts a JOIN leases l USING (lease_id)
-           WHERE (%(d)s::text IS NULL OR l.district=%(d)s::text) GROUP BY a.stage""", {"d": district})}
+        """SELECT a.stage, count(*)::int AS n FROM lease_alerts a LEFT JOIN leases l USING (lease_id)
+           WHERE (l.lease_id IS NOT NULL OR jsonb_exists(a.reason, 'site'))
+             AND (%(d)s::text IS NULL OR a.district=%(d)s::text) GROUP BY a.stage""", {"d": district})}
     royalty, unc = 0.0, 0.0
     for r in rows("""SELECT lease_id FROM leases WHERE simulated AND (%(d)s::text IS NULL OR district=%(d)s::text)""",
                   {"d": district}):
@@ -281,7 +305,7 @@ def summary(district: str | None = None, start: str = "2024-01", end: str = "202
                      AND (%(d)s::text IS NULL OR l.district=%(d)s::text)""", {"d": district})
     return {"district": district, "open_alerts": sum(by_stage.get(s, 0) for s in OPEN), "by_stage": by_stage,
             "royalty_at_risk_inr": round(royalty), "royalty_at_risk_unc_inr_1sigma": round(unc ** 0.5),
-            "placeholder_rate": True, "halts_approved_this_month": halts["n"] if halts else 0,
+            "placeholder_rate": True, "halts_approved_this_month": (halts["n"] if halts else 0) + picture_sites.orders_this_month(district),
             "period": {"start": start, "end": end}, "simulated": True}
 
 

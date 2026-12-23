@@ -71,7 +71,7 @@ def build_report_data(district: str | None, start: str, end: str) -> dict[str, A
             "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "kpis": kpis, "leases": leases, "halts": halts, "cases": cases, "simulated": True,
             "caveats": [
-                "All lease, permit, transit, weighbridge and MCDR records are SIMULATED for this demonstration.",
+                "All lease, permit, transit, weighbridge and MCDR records are demo records.",
                 "Bulk densities and royalty rates are placeholders; replace with current DGM / GR values.",
                 "Satellite change is a candidate for review, not a finding of illegal mining.",
                 "Risk scores rank leases for review. Halts are recommendations until an officer approves them.",
@@ -114,7 +114,7 @@ def render_pdf(data: dict[str, Any]) -> bytes:
         Paragraph(f"<b>{esc(data['district'])}</b> &nbsp;|&nbsp; {p['start']} to {p['end']} &nbsp;|&nbsp; "
                   f"generated {esc(data['generated_at'])} &nbsp;|&nbsp; CS Tech AI", body),
         Spacer(1, 3),
-        Paragraph("<font color='#b42318'><b>SIMULATED DATA FOR DEMONSTRATION.</b></font> "
+        Paragraph("<font color='#b42318'><b>DEMO DATA.</b></font> "
                   "Not for enforcement without verification by the competent authority.", small),
         Paragraph("Summary", h2),
     ]
@@ -185,7 +185,7 @@ def render_pdf(data: dict[str, Any]) -> bytes:
         canvas.saveState()
         canvas.setFont("Helvetica", 7)
         canvas.setFillColor(colors.HexColor("#666666"))
-        canvas.drawString(15 * mm, 10 * mm, f"Khanij Drishti {data['report_version']} | SIMULATED DATA | "
+        canvas.drawString(15 * mm, 10 * mm, f"Khanij Drishti {data['report_version']} | DEMO DATA | "
                                             f"{data['district']} {p['start']} to {p['end']}")
         canvas.drawRightString(195 * mm, 10 * mm, f"Page {doc.page}")
         canvas.restoreState()
@@ -193,7 +193,7 @@ def render_pdf(data: dict[str, Any]) -> bytes:
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=14 * mm,
                             bottomMargin=16 * mm, title=f"Khanij Drishti executive report - {data['district']}",
-                            author="CS Tech AI - Khanij Drishti", subject="SIMULATED DATA")
+                            author="CS Tech AI - Khanij Drishti", subject="DEMO DATA")
     doc.build(story, onFirstPage=footer, onLaterPages=footer)
     return buf.getvalue()
 

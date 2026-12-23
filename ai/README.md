@@ -101,3 +101,28 @@ against the live service from this repo yet.
 - The e-TP records are simulated, so M6 scores do not describe real-world accuracy.
 - Licences: YOLO11 (Ultralytics) is AGPL-3.0, so a closed-source product needs their commercial licence. The xView dataset is
   for non-commercial use; check both before any commercial release.
+
+## Before and after (hyperspectral mines, sand banks with vehicles)
+
+```powershell
+python ai/train_hyper_change.py       # GPU, about 5 minutes -> models/khanij_hyper_change.pt
+python ai/train_sand_machines.py      # GPU -> models/khanij_sand_machines.pt
+python ai/make_before_after.py        # pictures and marks for the app
+```
+
+- **Mines** use only the hyperspectral cubes in `data/new data/<site>/` (`.tif` plus `.json` with `wavelength_nm` and `date`).
+  "Before" is the real AVIRIS-NG image. "After" is SIMULATED: real mine ground from another place is painted in, plus
+  harmless changes (fields, scrub) that the AI must ignore. New site folders are picked up on the next run; retrain to
+  include them, and add a plain name in `hyper.PLACES` and a paint area in `hyper_synth.py` if the mineral is new.
+- **Sand** starts from the real Sentinel-2 river scenes. The fine detail, pits and tracks are SIMULATED; vehicles are
+  real xView cut-outs. Vehicles need about 0.3 m pictures. They cannot be seen in Sentinel-2, AVIRIS-NG or Pixxel images.
+- **Scores** (`14_app_data/metrics/hyper_change.csv`, `m4_sand_machines.csv`) are on simulated scenes with ground and
+  vehicles kept out of training. They are not proof for real pairs. That needs two real flights of one place.
+- The Chandrapur strip covers mostly the city and farmland, not a mine, so its "digging" is on open land.
+- Lease lines and the infrared and ground-type pictures come from `hyper_panel.py`. The lines are drawn for the demo; add one in
+  `LEASES` for a new place, then run `python ai/hyper_panel.py`.
+- **Real pairs (LISS-IV, 5 m):** `python ai/train_liss4_change.py` trains `models/khanij_liss4_change.pt` on real dates from
+  `data/new data/05b_liss4/`, then `python ai/real_places.py` adds the real places to the app (today: Durgapur coal mine,
+  January 2024 and December 2025). The training digging is painted in; no real digging has been checked by hand. Not used:
+  Nagpur (most marks fell on farm fields), Surjagarh (the first date does not reach the mine), Joda and Zawar (previews only).
+- Training pairs for other models: `data/15_synthetic_before_after/` (68-band GeoTIFFs and truth masks; vehicle boxes).

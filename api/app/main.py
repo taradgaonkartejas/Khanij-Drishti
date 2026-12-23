@@ -24,7 +24,7 @@ from .aois import AOIS
 from .audit import lease_audit
 from .reconcile import LeaseNotFound, RecordsUnavailable, verify_lease
 from . import cases as case_flow
-from . import land_ai, lease_alerts, lease_volume
+from . import land_ai, lease_alerts, lease_volume, picture_sites
 from .terrain import TerrainInputError
 from fastapi.responses import PlainTextResponse
 from .change import DEFAULT_PARAMETERS as CHANGE_DEFAULTS
@@ -40,6 +40,7 @@ async def lifespan(_app):
     pool.open(wait=True, timeout=30)
     apply_migrations()
     _sync_reference_leases()
+    picture_sites.raise_alerts()          # the mine and river sand places are in the inbox without a manual scan
     last_error = None
     for attempt in range(30):
         try:
@@ -754,7 +755,8 @@ class AlertAction(BaseModel):
 
 @app.post("/lease-alerts/scan", summary="Raise a lease alert for each lease with change or a met halt rule")
 def lease_alerts_scan(district: Optional[str] = None):
-    return lease_alerts.scan(district)
+    out, pictures = lease_alerts.scan(district), picture_sites.raise_alerts(district)
+    return {k: out[k] + pictures[k] for k in out}
 
 
 @app.get("/lease-alerts", summary="Lease alerts by stage (each role's inbox is one stage; no role check)")

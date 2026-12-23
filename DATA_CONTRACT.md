@@ -498,3 +498,22 @@ same case. Real leases have no records connected, so they get no case. Closing a
   `field_photos` and by id in `field_report.photos`. `GET /lease-alerts/{id}/photos/{photo_id}` returns it.
 - `POST /cases/{id}/documents/{doc_id}/edit` with `{"officer", "text"}` saves edited wording of a draft as a new
   hashed draft; the old draft is kept as `superseded`. Only drafts can be edited.
+
+## 17. Before and after (`14_app_data/before_after/`)
+
+`index.json`: `{version, simulated: true, sites[]}`. Each site: `id`, `kind` (`mine` or `sand`), `name`, `mineral`, `bounds`
+(west, south, east, north), `before` and `after` (`photo`, `date`, `simulated`), `digging[]` (`geometry` in EPSG:4326,
+`area_ha`), `vehicles[]` (`type` digger, loader, truck or boat; `score`; `geometry`), `source` and `check` (AI marks against
+what was painted). Photos are north-up JPGs that fill `bounds`. For mines "before" is real; every "after" is SIMULATED.
+Written by `ai/make_before_after.py`; the web app reads the files through `/files`.
+Also: `district`, `state`, `lease` (`id`, `demo: true`, `geometry`: a line drawn for the demo, not a real lease),
+`digging[].outside_ha` (part outside that line). Mines also have `hyper` for the 2D hyperspectral panel: `infrared` and
+`ground` (`before` and `after` pictures), `kinds` and `colours` (ground types from plain rules, not an AI).
+
+Real places (`ai/real_places.py`, LISS-IV 5 m) have `lease.demo: false`, `lease.quality: "mine_footprint"`, `lease.operator`
+and real dates on both pictures. Their line is an OpenStreetMap mine outline, not the legal lease line, so the officer can
+close them or send the flying squad, but no halt order can be drafted.
+
+The API raises one lease alert per place at startup (`api/app/picture_sites.py`). `lease_alerts.reason` then has `site`,
+`kind`, `place`, `mineral`, `lessee` and `vehicles`. These demo leases are not in `leases`. A closed place is not raised again.
+The screens say "Demo", not "simulated"; the data fields keep the name `simulated`.

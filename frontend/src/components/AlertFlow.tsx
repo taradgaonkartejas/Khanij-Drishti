@@ -1,14 +1,16 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Camera, Check, ClipboardCheck, ExternalLink, FileText, Inbox, Undo2, Info, MapPin, Send, ShieldAlert, XCircle } from 'lucide-react';
 import type { FeatureCollection, MultiPolygon, Polygon } from 'geojson';
-import { alertApi, caseApi, leaseApi, reportUrl, type CandidateProps, type LeaseAlert, type LeaseAlertSummary, type AlertSummaryLine, type LeaseDetail, type LeaseRisk, type OfficerStep } from '../api';
-import { GeoCanvas, GeoPath, ScaleBar, boundsOf } from './GeoCanvas';
+import { alertApi, beforeAfterApi, caseApi, leaseApi, reportUrl, type CandidateProps, type LeaseAlert, type LeaseAlertSummary, type AlertSummaryLine, type BeforeAfterSite, type LeaseDetail, type LeaseRisk, type OfficerStep } from '../api';
+import { GeoCanvas, GeoImage, GeoPath, ScaleBar, boundsOf } from './GeoCanvas';
 import { FieldReportBar, PhotoStrip } from './flowShared';
 import { SquadCamera, liveCameraAvailable, type Fix } from './SquadCamera';
 import { useI18n } from '../i18n';
+import SitePictures, { isOutside, mainDigging, middleOf, usePlaceName, useSite } from './SitePictures';
 import type { Role } from './TopBar';
 import { FlagChip, LeaseTag, RiskBadge, ha } from './leaseShared';
 
+const HyperPanel = lazy(() => import('./HyperPanel'));
 const ChangeReview = lazy(() => import('./ChangeReview'));
 const LeaseAudit = lazy(() => import('./LeaseAudit'));
 const Lease3D = lazy(() => import('./Lease3D'));
@@ -19,9 +21,17 @@ const Environment = lazy(() => import('./Environment'));
 
 type Key = Parameters<ReturnType<typeof useI18n>['t']>[0];
 const STEPS: OfficerStep[] = ['alert', 'boundary', 'volume', 'records', 'environment', 'decide'];
+const PICTURE_STEPS = { mine: ['alert', 'spectral', 'decide'], sand: ['alert', 'decide'] } as const;
+/** Mine alerts from the earlier Sentinel-2 data stay out of the inbox: mines use the new pictures only. */
+const OLD_MINE_ALERTS = false;
+const inInbox = (a: LeaseAlertSummary) => OLD_MINE_ALERTS || !!a.reason.site;
+/** Only the demo mines have hyperspectral pictures; the real places have two real dates. */
+const stepsOf = (a: LeaseAlert | null): readonly OfficerStep[] =>
+  a?.reason.site ? PICTURE_STEPS[a.reason.kind === 'sand' || !a.simulated ? 'sand' : 'mine'] : STEPS;
 /** The answers an officer can record on each step (the decide step has its own actions). */
 const ANSWERS: Record<Exclude<OfficerStep, 'decide'>, string[]> = {
   alert: ['real_change', 'seasonal', 'not_sure'],
+  spectral: ['looks_dug', 'not_dug', 'not_sure'],
   boundary: ['outline_ok', 'outline_wrong'],
   volume: ['volume_accepted', 'needs_survey'],
   records: ['records_noted'],
@@ -87,12 +97,16 @@ function RoleInbox({ role, district, notice, onOpen }: {
       .catch((e: Error) => { if (live) setError(e.message); });
     if (role === 'collector') {
       Promise.all([alertApi.list('awaiting_collector', d), alertApi.list('closed', d, 'no_issue'), alertApi.list('order_issued', d)])
-        .then(([a, c, o]) => { if (live) setCounts({ awaiting: a.length, closed: c.filter((x) => !x.collector_reviewed).length, orders: o.length }); })
+        .then(([a, c, o]) => { if (live) setCounts({ awaiting: a.filter(inInbox).length, closed: c.filter((x) => inInbox(x) && !x.collector_reviewed).length, orders: o.filter(inInbox).length }); })
         .catch(() => {});
     }
     return () => { live = false; };
   }, [role, district, tab]);
   const guided = true;
+  const [show, setShow] = useState<'all' | 'mine' | 'sand'>('all');
+  const place = usePlaceName();
+  const kindOf = (a: LeaseAlertSummary) => a.reason.kind ?? 'mine';
+  const shown = items?.filter((a) => inInbox(a) && (show === 'all' || kindOf(a) === show)) ?? null;
   return <section className="screen-page guided-inbox">
     <header className="screen-heading">
       <div>
@@ -116,15 +130,19 @@ function RoleInbox({ role, district, notice, onOpen }: {
       <a className="btn" href={reportUrl(district || undefined)} target="_blank" rel="noreferrer"><FileText size={14} />{t('exec_report_pdf')}</a>
     </div>}
     {error && <div className="error" role="alert"><Info size={16} />{t('api_error')} <small>({error})</small></div>}
+    {items && items.length > 0 && <div className="inbox-kinds" role="group" aria-label={t('inbox_show')}>
+      {(['all', 'mine', 'sand'] as const).map((k) => <button key={k} type="button" className={`btn ${show === k ? 'primary' : ''}`} aria-pressed={show === k}
+        onClick={() => setShow(k)}>{t(k === 'all' ? 'source_all' : `ba_${k}`)}</button>)}</div>}
     {!guided && <div className="sample-notice" role="note"><Info size={17} aria-hidden="true" /><span>{t('inbox_next_phase')}</span></div>}
     {!items && !error && <div className="pane-empty">{t('loading')}</div>}
-    {items && items.length === 0 && <div className="inbox-empty"><Inbox size={22} /><strong>{t('inbox_empty')}</strong></div>}
-    {items && items.length > 0 && <ol className="inbox-list">
-      {items.map((a) => <li key={a.alert_id}>
+    {shown && shown.length === 0 && <div className="inbox-empty"><Inbox size={22} /><strong>{t('inbox_empty')}</strong></div>}
+    {shown && shown.length > 0 && <ol className="inbox-list">
+      {shown.map((a) => <li key={a.alert_id}>
         <button type="button" className="inbox-card" onClick={() => onOpen(a.alert_id)} disabled={!guided}>
+          {a.reason.site && <img className="inbox-card-photo" src={beforeAfterApi.photo(`${a.reason.site}/after.jpg`)} alt="" />}
           <span className="inbox-card-main">
-            <span className="inbox-card-title"><strong>{a.lease_id}</strong><LeaseTag simulated={a.simulated} quality={a.boundary_quality} /></span>
-            <span className="muted">{a.lessee ?? '–'} · {a.mineral ?? '–'} · {a.district ?? '–'}</span>
+            <span className="inbox-card-title"><strong>{place(a.reason.site, a.reason.place) || a.lease_id}</strong><LeaseTag simulated={a.simulated} quality={a.boundary_quality} /></span>
+            <span className="muted">{a.reason.site ? `${t(a.reason.kind === 'sand' ? 'ba_sand' : 'ba_mine')} · ${a.lease_id}` : `${a.lessee ?? '–'} · ${a.mineral ?? '–'} · ${a.district ?? '–'}`}</span>
             <span className="inbox-card-flags">
               {a.reason.flags.map((f) => <FlagChip key={f} flag={f} />)}
               {a.reason.halt_basis?.includes('over_quota') && <FlagChip flag="over_quota" />}
@@ -170,7 +188,9 @@ function OfficerCase({ alertId, district, theme, officer, onExit }: {
   }, [alertId, officer]);
   // Real leases have no dispatch or EC records connected: those steps are skipped, with the reason shown.
   const skipped = useMemo(() => new Set<OfficerStep>(alert && !alert.simulated ? ['records', 'environment'] : []), [alert]);
-  const steps = STEPS.filter((s) => !skipped.has(s));
+  const steps = stepsOf(alert).filter((s) => !skipped.has(s));
+  const site = useSite(alert?.reason.site);
+  const place = usePlaceName();
   const idx = steps.indexOf(step);
   useEffect(() => {
     const saved = alert?.steps?.[step];
@@ -201,8 +221,8 @@ function OfficerCase({ alertId, district, theme, officer, onExit }: {
     <header className="guided-head">
       <button type="button" className="btn ghost" onClick={() => onExit(null)}><ArrowLeft size={14} />{t('back_to_inbox')}</button>
       <div className="guided-title">
-        <strong>{lease}</strong><LeaseTag simulated={alert.simulated} quality={alert.boundary_quality} />
-        <span className="muted">{alert.lessee ?? '–'} · {alert.mineral ?? '–'} · {alert.alert_id}
+        <strong>{place(alert.reason.site, alert.reason.place) || lease}</strong><LeaseTag simulated={alert.simulated} quality={alert.boundary_quality} />
+        <span className="muted">{alert.reason.site ? lease : `${alert.lessee ?? '–'} · ${alert.mineral ?? '–'}`} · {alert.alert_id}
           {alert.case_id ? ` · ${alert.case_id}` : ''}</span>
       </div>
       <ol className="guided-steps" aria-label={t('guided_steps')}>
@@ -222,7 +242,9 @@ function OfficerCase({ alertId, district, theme, officer, onExit }: {
     {skipped.size > 0 && step === 'volume' && <div className="sample-notice" role="note"><Info size={17} /><span>{t('steps_skipped_real')}</span></div>}
     <div className={`guided-body ${step === 'volume' ? 'terrain-content' : ''}`}>
       <Suspense fallback={<div className="pane-empty">{t('loading_workspace')}</div>}>
-        {step === 'alert' && <ChangeReview district={scope} officer={officer} leaseId={lease} onLease={noop} theme={theme} />}
+        {alert.reason.site && step !== 'decide' && (!site ? <div className="pane-empty" role="status">{t(site === null ? 'ba_missing' : 'loading')}</div>
+          : step === 'spectral' && site.hyper ? <HyperPanel site={{ ...site, hyper: site.hyper }} /> : <SitePictures site={site} />)}
+        {!alert.reason.site && step === 'alert' && <ChangeReview district={scope} officer={officer} leaseId={lease} onLease={noop} theme={theme} />}
         {step === 'boundary' && <>
           <div className="seg boundary-view" role="group" aria-label={t('view_mode')}>
             <button type="button" className={boundaryView === 'map' ? 'on' : ''} aria-pressed={boundaryView === 'map'} onClick={() => setBoundaryView('map')}>{t('view_map')}</button>
@@ -279,24 +301,28 @@ function SquadVisit({ alertId, onExit }: { alertId: string; onExit: (msg: string
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
+  const site = useSite(alert?.reason.site);
+  const place = usePlaceName();
   const [camera, setCamera] = useState(false);
 
   useEffect(() => { alertApi.get(alertId).then(setAlert).catch((e: Error) => setError(e.message)); }, [alertId]);
   useEffect(() => {
-    if (!alert) return;
+    if (!alert || alert.reason.site) return;
     Promise.all([leaseApi.lease(alert.lease_id), leaseApi.candidates(alert.lease_id).catch(() => null)])
       .then(([detail, cands]) => setGeo({ detail, cands })).catch(() => setGeo(null));
   }, [alert?.lease_id]);
   const bounds = useMemo(() => geo ? boundsOf([geo.detail.audit_buffer.geometry, geo.detail.lease.geometry], 0.12) : null, [geo]);
   // Where to go: the largest change patch outside the lease, else the middle of the lease.
   const target = useMemo(() => {
+    const dug = site ? mainDigging(site) : null;
+    if (dug) { const [lon, lat] = middleOf(dug.geometry); return { lat, lon, what: t(site?.lease.demo === false ? (isOutside(dug) ? 'outside_mapped' : 'inside_mapped') : isOutside(dug) ? 'outside_line' : 'inside_line') }; }
     if (!geo || !bounds) return null;
     const outside = (geo.cands?.features ?? []).filter((f) => f.properties.location === 'outside')
       .sort((a, b) => b.properties.area_m2 - a.properties.area_m2)[0];
     const bb = outside ? boundsOf([outside.geometry], 0) : boundsOf([geo.detail.lease.geometry], 0);
     if (!bb) return null;
     return { lat: (bb[1] + bb[3]) / 2, lon: (bb[0] + bb[2]) / 2, what: outside ? outside.properties.candidate_id : null };
-  }, [geo, bounds]);
+  }, [geo, bounds, site, t]);
 
   if (error && !alert) return <section className="screen-page"><div className="error" role="alert"><Info size={16} />{t('api_error')} <small>({error})</small></div></section>;
   if (!alert) return <section className="screen-page"><div className="pane-empty">{t('loading')}</div></section>;
@@ -341,8 +367,8 @@ function SquadVisit({ alertId, onExit }: { alertId: string; onExit: (msg: string
     <header className="guided-head">
       <button type="button" className="btn ghost" onClick={() => onExit(null)}><ArrowLeft size={14} />{t('back_to_inbox')}</button>
       <div className="guided-title">
-        <strong>{alert.lease_id}</strong><LeaseTag simulated={alert.simulated} quality={alert.boundary_quality} />
-        <span className="muted">{alert.lessee ?? '–'} · {alert.mineral ?? '–'}</span>
+        <strong>{place(alert.reason.site, alert.reason.place) || alert.lease_id}</strong><LeaseTag simulated={alert.simulated} quality={alert.boundary_quality} />
+        <span className="muted">{alert.reason.site ? alert.lease_id : `${alert.lessee ?? '–'} · ${alert.mineral ?? '–'}`}</span>
       </div>
       <ol className="guided-steps" aria-label={t('guided_steps')}>
         {SQUAD_STEPS.map((s, i) => <li key={s} className={s === step ? 'on' : i < idx ? 'done' : ''}>
@@ -356,7 +382,8 @@ function SquadVisit({ alertId, onExit }: { alertId: string; onExit: (msg: string
     <div className="squad-body">
       {step === 'site' && <div className="squad-site">
         <div className="pane squad-map">
-          {bounds && geo ? <GeoCanvas bounds={bounds} label={`${t('lease_map')} ${alert.lease_id}`}>
+          {alert.reason.site ? (site ? <SiteMap site={site} /> : <div className="pane-empty">{t(site === null ? 'ba_missing' : 'loading')}</div>)
+            : bounds && geo ? <GeoCanvas bounds={bounds} label={`${t('lease_map')} ${alert.lease_id}`}>
             <rect className="geo-bg" x={0} y={0} width={1000} height={5000} />
             <GeoPath geometry={geo.detail.audit_buffer.geometry} className="geo-ring" title={t('audit_ring')} />
             <GeoPath geometry={geo.detail.lease.geometry} className="geo-lease" title={alert.lease_id} />
@@ -364,14 +391,14 @@ function SquadVisit({ alertId, onExit }: { alertId: string; onExit: (msg: string
               className={`geo-cand ${f.properties.location}`} title={`${f.properties.candidate_id} · ${ha(f.properties.area_m2)} ha`} />)}
             <ScaleBar bounds={bounds} />
           </GeoCanvas> : <div className="pane-empty">{t('loading')}</div>}
-          <div className="geo-legend"><span><i className="lg-lease" />{t('lease_boundary')}</span>
-            <span><i className="lg-ring" />{t('audit_ring')}</span><span><i className="lg-out" />{t('change_outside')}</span></div>
+          <div className="geo-legend"><span><i className="lg-lease" />{t(site?.lease.demo === false ? 'mapped_line' : 'lease_boundary')}</span>
+            {!alert.reason.site && <span><i className="lg-ring" />{t('audit_ring')}</span>}<span><i className="lg-out" />{t(site ? 'ba_digging' : 'change_outside')}</span></div>
         </div>
         <div className="pane squad-goto">
           <h2><MapPin size={18} />{t('squad_go_to')}</h2>
           {target ? <>
             <p className="squad-coords">{target.lat.toFixed(5)}° N, {target.lon.toFixed(5)}° E</p>
-            <p className="muted">{target.what ? `${t('squad_patch')} ${target.what}` : t('squad_lease_centre')}</p>
+            <p className="muted">{site ? `${t('ba_digging')}: ${target.what}` : target.what ? `${t('squad_patch')} ${target.what}` : t('squad_lease_centre')}</p>
             <a className="btn primary" href={`https://www.google.com/maps/search/?api=1&query=${target.lat.toFixed(6)},${target.lon.toFixed(6)}`}
               target="_blank" rel="noreferrer"><ExternalLink size={14} />{t('open_in_maps')}</a>
           </> : <p className="muted">{t('loading')}</p>}
@@ -424,6 +451,17 @@ function SquadVisit({ alertId, onExit }: { alertId: string; onExit: (msg: string
   </section>;
 }
 
+/** Squad map for a picture alert: the latest picture, the lease line and the suspected digging. */
+function SiteMap({ site }: { site: BeforeAfterSite }) {
+  const { t } = useI18n();
+  return <GeoCanvas bounds={site.bounds} label={`${t('lease_map')} ${site.name}`}>
+    <GeoImage href={beforeAfterApi.photo(site.after.photo)} bounds={site.bounds} />
+    <GeoPath geometry={site.lease.geometry} className="ba-lease under" /><GeoPath geometry={site.lease.geometry} className="ba-lease" title={t('lease_boundary')} />
+    {site.digging.map((d, i) => <GeoPath key={i} geometry={d.geometry} className={`ba-mark digging ${isOutside(d) ? 'out' : ''}`} title={`${t('ba_digging')} ${i + 1}`} />)}
+    <ScaleBar bounds={site.bounds} />
+  </GeoCanvas>;
+}
+
 function DecidePanel({ alert, officer, onDone, onError }: {
   alert: LeaseAlert; officer: string; onDone: (msg: string) => void; onError: (e: string | null) => void;
 }) {
@@ -432,7 +470,7 @@ function DecidePanel({ alert, officer, onDone, onError }: {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (alert.simulated) caseApi.leaseRisk(alert.lease_id).then(setRisk).catch(() => setRisk(null));
+    if (alert.simulated && !alert.reason.site) caseApi.leaseRisk(alert.lease_id).then(setRisk).catch(() => setRisk(null));
   }, [alert]);
   const act = async (action: 'close' | 'send_to_squad' | 'recommend_halt', done: Key) => {
     onError(null);
@@ -454,7 +492,7 @@ function DecidePanel({ alert, officer, onDone, onError }: {
       </ul>}
       <h3>{t('decide_answers')}</h3>
       <ul className="decide-answers">
-        {STEPS.filter((s) => s !== 'decide').map((s) => {
+        {stepsOf(alert).filter((s) => s !== 'decide').map((s) => {
           const a = alert.steps?.[s];
           return <li key={s}><span>{t(`step_${s}` as Key)}</span>
             <b>{a?.answer ? t(`ans_${a.answer}` as Key) : '–'}</b>{a?.note && <small>{a.note}</small>}</li>;

@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, CircleDot, Clock3, Leaf, Scale, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, CircleDot, Clock3, Leaf, Scale, Truck, XCircle } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useI18n } from '../i18n';
 
@@ -18,7 +18,7 @@ const FLAG_TONE: Record<FlagKey, string> = {
 export function FlagChip({ flag }: { flag: string }) {
   const { t } = useI18n();
   const key = flag as FlagKey;
-  return <span className={`flag-chip ${FLAG_TONE[key] ?? 'neutral'}`}>{FLAG_ICON[key] ?? <Scale size={13} />}
+  return <span className={`flag-chip ${FLAG_TONE[key] ?? 'neutral'}`}>{FLAG_ICON[key] ?? (flag === 'vehicles_seen' ? <Truck size={13} /> : <Scale size={13} />)}
     {t(`flag_${flag}` as never) || flag.replace(/_/g, ' ')}</span>;
 }
 

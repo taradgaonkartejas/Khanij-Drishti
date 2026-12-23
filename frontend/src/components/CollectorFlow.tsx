@@ -5,8 +5,10 @@ import { alertApi, caseApi, leaseApi, type CaseDetail, type CaseDoc, type LeaseA
 import { useI18n } from '../i18n';
 import { FieldReportBar } from './flowShared';
 import { LeaseTag, RiskBadge, ha } from './leaseShared';
+import SitePictures, { usePlaceName, useSite } from './SitePictures';
 
 const ChangeReview = lazy(() => import('./ChangeReview'));
+const HyperPanel = lazy(() => import('./HyperPanel'));
 const noop = () => {};
 
 type Key = Parameters<ReturnType<typeof useI18n>['t']>[0];
@@ -25,6 +27,7 @@ export default function CollectorCase({ alertId, theme, onExit }: {
   alertId: string; theme: 'light' | 'dark'; onExit: (msg: string | null) => void;
 }) {
   const { t } = useI18n();
+  const place = usePlaceName();
   const [alert, setAlert] = useState<LeaseAlert | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [step, setStep] = useState<Step>('evidence');
@@ -42,8 +45,8 @@ export default function CollectorCase({ alertId, theme, onExit }: {
     <header className="guided-head">
       <button type="button" className="btn ghost" onClick={() => onExit(null)}><ArrowLeft size={14} />{t('back_to_inbox')}</button>
       <div className="guided-title">
-        <strong>{alert.lease_id}</strong><LeaseTag simulated={alert.simulated} quality={alert.boundary_quality} />
-        <span className="muted">{alert.lessee ?? '–'} · {alert.mineral ?? '–'} · {alert.alert_id}
+        <strong>{place(alert.reason.site, alert.reason.place) || alert.lease_id}</strong><LeaseTag simulated={alert.simulated} quality={alert.boundary_quality} />
+        <span className="muted">{alert.reason.site ? alert.lease_id : `${alert.lessee ?? '–'} · ${alert.mineral ?? '–'}`} · {alert.alert_id}
           {alert.case_id ? ` · ${alert.case_id}` : ''}</span>
       </div>
       <ol className="guided-steps" aria-label={t('guided_steps')}>
@@ -78,19 +81,29 @@ function Evidence({ alert, theme }: { alert: LeaseAlert; theme: 'light' | 'dark'
   const [risk, setRisk] = useState<LeaseRisk | null>(null);
   const [recon, setRecon] = useState<Reconciliation | null>(null);
   const [vol, setVol] = useState<SavedVolumeRun | null | undefined>(undefined);
+  const site = useSite(alert.reason.site);
+  const [hyper, setHyper] = useState(false);
   useEffect(() => {
+    if (alert.reason.site) return;
     leaseApi.volumeRuns(alert.lease_id).then((r) => setVol(r.runs[0] ?? null)).catch(() => setVol(null));
     if (alert.simulated) {
       caseApi.leaseRisk(alert.lease_id).then(setRisk).catch(() => setRisk(null));
       leaseApi.reconciliation(alert.lease_id).then(setRecon).catch(() => setRecon(null));
     }
-  }, [alert.lease_id, alert.simulated]);
+  }, [alert.lease_id, alert.simulated, alert.reason.site]);
   const note = officerNote(alert);
   const r = recon?.royalty;
   return <div className="evidence-page">
     <div className="guided-body evidence-imagery">
       <Suspense fallback={<div className="pane-empty">{t('loading_workspace')}</div>}>
-        <ChangeReview district={alert.district ?? ''} officer="District Collector" leaseId={alert.lease_id} onLease={noop} theme={theme} />
+        {!alert.reason.site ? <ChangeReview district={alert.district ?? ''} officer="District Collector" leaseId={alert.lease_id} onLease={noop} theme={theme} />
+          : !site ? <div className="pane-empty" role="status">{t(site === null ? 'ba_missing' : 'loading')}</div>
+            : <div className="evidence-pictures">
+              {site.hyper && <div className="seg" role="group" aria-label={t('view_mode')}>
+                <button type="button" className={hyper ? '' : 'on'} aria-pressed={!hyper} onClick={() => setHyper(false)}>{t('ba_title')}</button>
+                <button type="button" className={hyper ? 'on' : ''} aria-pressed={hyper} onClick={() => setHyper(true)}>{t('hs_title')}</button></div>}
+              {hyper && site.hyper ? <HyperPanel site={{ ...site, hyper: site.hyper }} /> : <SitePictures site={site} />}
+            </div>}
       </Suspense>
     </div>
     <div className="pane evidence-facts">
@@ -99,20 +112,21 @@ function Evidence({ alert, theme }: { alert: LeaseAlert; theme: 'light' | 'dark'
         <div className="metric"><span>{t('outside_lease')}</span><b>{ha(alert.reason.outside_change_m2)} ha</b></div>
         <div className="metric"><span>{t('inside_lease')}</span><b>{ha(alert.reason.inside_change_m2)} ha</b></div>
         {risk && <div className="metric"><span>{t('risk_score')}</span><b><RiskBadge score={risk.score} level={risk.level} /></b></div>}
-        <div className="metric"><span>{t('volume_dug')}</span>
+        {!alert.reason.site && <div className="metric"><span>{t('volume_dug')}</span>
           {vol ? <><b>{Math.round(vol.summary.lease_cut_m3 + vol.summary.ring_cut_m3).toLocaleString('en-IN')} m³</b>
             <small>± {Math.round(Math.hypot(vol.summary.lease_cut_unc_m3, vol.summary.ring_cut_unc_m3)).toLocaleString('en-IN')} m³ ·
               {' '}{vol.summary.before_label} → {vol.summary.after_label}</small></>
-            : <b className="muted">{vol === undefined ? '…' : t('volume_not_measured')}</b>}</div>
+            : <b className="muted">{vol === undefined ? '…' : t('volume_not_measured')}</b>}</div>}
         {r && <div className="metric"><span>{t('royalty_at_risk')}</span><b>{inr(r.royalty_at_risk_inr)}</b>
           <small>± {inr(r.royalty_at_risk_unc_inr_1sigma)}{r.placeholder_rate ? ` · ${t('placeholder_rate')}` : ''}</small></div>}
       </div>
-      {risk && risk.halt_basis.length > 0 && <div className="halt-basis"><span className="eyebrow">{t('halt_basis')}</span>
-        <ul>{risk.halt_basis.map((b) => <li key={b}>{t(`basis_${b}` as Key)}</li>)}</ul></div>}
+      {(risk?.halt_basis ?? alert.reason.halt_basis ?? []).length > 0 && <div className="halt-basis"><span className="eyebrow">{t('halt_basis')}</span>
+        <ul>{(risk?.halt_basis ?? alert.reason.halt_basis ?? []).map((b) => <li key={b}>{t(`basis_${b}` as Key)}</li>)}</ul></div>}
       {alert.field_report ? <FieldReportBar alert={alert} /> : <p className="muted">{t('no_field_report')}</p>}
       <details className="evidence-answers"><summary>{t('decide_answers')}</summary>
         <ul className="decide-answers">
-          {(['alert', 'boundary', 'volume', 'records', 'environment'] as const).map((s) => {
+          {(alert.reason.site ? (['alert', ...(alert.reason.kind === 'mine' && alert.simulated ? ['spectral'] as const : [])] as const)
+            : (['alert', 'boundary', 'volume', 'records', 'environment'] as const)).map((s) => {
             const a = alert.steps?.[s];
             return <li key={s}><span>{t(`step_${s}` as Key)}</span><b>{a?.answer ? t(`ans_${a.answer}` as Key) : '–'}</b>{a?.note && <small>{a.note}</small>}</li>;
           })}

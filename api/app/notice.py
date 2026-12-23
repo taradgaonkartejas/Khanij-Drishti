@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 DISTRICT_MR = {"Chandrapur": "चंद्रपूर", "Gadchiroli": "गडचिरोली", "Nagpur": "नागपूर", "Bhandara": "भंडारा",
-               "Yavatmal": "यवतमाळ", "Wardha": "वर्धा"}
+               "Jalgaon": "जळगाव", "Dhanbad": "धनबाद", "Udaipur": "उदयपूर", "Yavatmal": "यवतमाळ", "Wardha": "वर्धा"}
 # Dative ("for <mineral>") forms; Marathi joins the postposition to an oblique stem.
 MINERAL_MR_FOR = {"coal": "कोळशासाठी", "limestone": "चुनखडीसाठी", "iron ore": "लोहखनिजासाठी",
                   "manganese ore": "मँगनीज खनिजासाठी", "sand": "वाळूसाठी"}
@@ -148,12 +148,12 @@ def propose_facts(recon: dict[str, Any], risk: dict[str, Any]) -> list[dict[str,
 
 HEAD = {
     "show_cause_notice": {
-        "en": "# SHOW-CAUSE NOTICE (DRAFT, SIMULATED DATA)",
-        "mr": "# कारणे दाखवा नोटीस (मसुदा, कृत्रिम माहिती)",
+        "en": "# SHOW-CAUSE NOTICE (DRAFT, DEMO DATA)",
+        "mr": "# कारणे दाखवा नोटीस (मसुदा, डेमो माहिती)",
     },
     "halt_order": {
-        "en": "# DRAFT ORDER: SUSPENSION OF MINING OPERATIONS PENDING INQUIRY (SIMULATED DATA)",
-        "mr": "# आदेशाचा मसुदा: चौकशी पूर्ण होईपर्यंत खाणकाम स्थगित (कृत्रिम माहिती)",
+        "en": "# DRAFT ORDER: SUSPENSION OF MINING OPERATIONS PENDING INQUIRY (DEMO DATA)",
+        "mr": "# आदेशाचा मसुदा: चौकशी पूर्ण होईपर्यंत खाणकाम स्थगित (डेमो माहिती)",
     },
 }
 

@@ -15,6 +15,7 @@ Licences marked "check" could not be confirmed from the files in the data pack. 
 | OpenStreetMap | Rivers, quarries, checking Surjagarh | ODbL | Credit; share-alike for derived databases |
 | geoBoundaries | Districts | CC BY 4.0 | Use Survey of India maps for official work |
 | ResourceSat-2/2A LISS-IV (Bhoonidhi, NRSC/ISRO) | Optional 5.8 m images for small pits and sand (`ai/fetch_liss4.py`) | Free for 5 m and coarser under India's 2023 space policy; NRSC terms (check) | Credit "Data: NRSC/ISRO"; sub-metre Cartosat is paid |
+| AVIRIS-NG (NASA JPL / ISRO SAC, ORNL DAAC) | Real hyperspectral "before" images | Check NASA and ISRO terms; credit required | Credit: "AVIRIS-NG, NASA JPL / ISRO SAC, ORNL DAAC" |
 | ResNet-50 Sentinel-2 weights (SSL4EO-S12) | Start of the land model | CC BY 4.0 | Credit |
 | DOFA weights | Challenger land model | CC BY 4.0 | Credit |
 | YOLO11 (Ultralytics) | Machine detector | AGPL-3.0 | A closed product needs their paid licence |

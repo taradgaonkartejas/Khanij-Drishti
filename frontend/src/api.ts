@@ -4,6 +4,11 @@ import type { Feature, FeatureCollection, Point, Polygon, MultiPolygon } from 'g
 
 export const BASE = import.meta.env.VITE_API_BASE ?? '/api';
 
+/** Demo company names and notes come from the server as "Simulated ..."; the screens say "Demo". File paths are left alone. */
+async function plain<T>(res: Response): Promise<T> {
+  return JSON.parse((await res.text()).replace(/\bSimulated (?=[A-Z])/g, 'Demo ').replace(/\bSIMULATED (?=[a-z])/g, 'demo ')) as T;
+}
+
 async function send<T>(method: string, path: string, body: unknown): Promise<T> {
   const res = await fetch(`${BASE}${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!res.ok) {
@@ -11,7 +16,7 @@ async function send<T>(method: string, path: string, body: unknown): Promise<T> 
     try { const j = await res.json(); if (j?.detail) detail = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail); } catch { /* not JSON */ }
     throw Object.assign(new Error(detail), { status: res.status });
   }
-  return res.json() as Promise<T>;
+  return plain<T>(res);
 }
 
 async function get<T>(path: string, params: Record<string, string | number | boolean | undefined> = {}): Promise<T> {
@@ -20,7 +25,7 @@ async function get<T>(path: string, params: Record<string, string | number | boo
   const url = `${BASE}${path}${qs.toString() ? `?${qs}` : ''}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${res.status} ${res.statusText} for ${path}`);
-  return res.json() as Promise<T>;
+  return plain<T>(res);
 }
 
 export const fileUrl = (url: string) => `${BASE}${url}`;
@@ -273,10 +278,12 @@ export const envApi = {
 
 // ---- Step-by-step flow per lease alert (DATA_CONTRACT section 16)
 export type AlertStage = 'officer_review' | 'field_check' | 'awaiting_collector' | 'order_issued' | 'closed';
-export type OfficerStep = 'alert' | 'boundary' | 'volume' | 'records' | 'environment' | 'decide';
+export type OfficerStep = 'alert' | 'spectral' | 'boundary' | 'volume' | 'records' | 'environment' | 'decide';
 export interface AlertReason {
   flags: string[]; outside_change_m2: number; inside_change_m2: number; change_job_id: string | null; simulated: boolean;
   risk_score?: number; risk_level?: string; halt_basis?: string[];
+  /** picture alerts (before/after places) only */
+  site?: string; kind?: 'mine' | 'sand'; place?: string; vehicles?: number;
 }
 export interface LeaseAlertSummary {
   alert_id: string; lease_id: string; district: string | null; stage: AlertStage; reason: AlertReason;
@@ -327,4 +334,23 @@ export const alertApi = {
     }
     return res.json() as Promise<FieldPhoto>;
   },
+};
+
+// ---- Before and after: files written by ai/make_before_after.py. "After" pictures are SIMULATED.
+export type VehicleType = 'digger' | 'loader' | 'truck' | 'boat';
+export interface BeforeAfterSite {
+  id: string; kind: 'mine' | 'sand'; name: string; mineral: string; bounds: [number, number, number, number]; source: string;
+  before: { photo: string; date: string | null; simulated: boolean }; after: { photo: string; date: string | null; simulated: boolean };
+  digging: { geometry: Polygon; area_ha: number; outside_ha: number }[]; vehicles: { type: VehicleType; score: number; geometry: Polygon }[];
+  district: string; state: string; lease: { id: string; demo: boolean; geometry: Polygon; operator?: string; quality?: string };
+  /** mines only: pictures from the hyperspectral cube */
+  hyper?: HyperPictures;
+}
+export interface HyperPictures {
+  kinds: string[]; colours: string[]; infrared: { before: string; after: string }; ground: { before: string; after: string };
+}
+const BEFORE_AFTER = '/files/14_app_data/before_after/';
+export const beforeAfterApi = {
+  sites: () => get<{ sites: BeforeAfterSite[] }>(`${BEFORE_AFTER}index.json`),
+  photo: (name: string) => fileUrl(BEFORE_AFTER + name),
 };
