@@ -7,6 +7,7 @@ import { FieldReportBar } from './flowShared';
 import { LeaseTag, RiskBadge, ha } from './leaseShared';
 
 const ChangeReview = lazy(() => import('./ChangeReview'));
+const GroundPanel = lazy(() => import('./GroundPanel'));
 const noop = () => {};
 
 type Key = Parameters<ReturnType<typeof useI18n>['t']>[0];
@@ -87,10 +88,17 @@ function Evidence({ alert, theme }: { alert: LeaseAlert; theme: 'light' | 'dark'
   }, [alert.lease_id, alert.simulated]);
   const note = officerNote(alert);
   const r = recon?.royalty;
+  // Alerts found by the Hyperspectral check open on that evidence; the Sentinel-2 change map is one tap away.
+  const [view, setView] = useState<'ground' | 'change'>(alert.has_before_after && alert.reason.source === 'before_after' ? 'ground' : 'change');
   return <div className="evidence-page">
     <div className="guided-body evidence-imagery">
+      {alert.has_before_after && <div className="seg evidence-switch" role="group" aria-label={t('evidence_view')}>
+        {(['ground', 'change'] as const).map((v) => <button key={v} type="button" className={view === v ? 'on' : ''} aria-pressed={view === v}
+          onClick={() => setView(v)}>{t(v === 'ground' ? 'step_ground' : 'evidence_change_map')}</button>)}
+      </div>}
       <Suspense fallback={<div className="pane-empty">{t('loading_workspace')}</div>}>
-        <ChangeReview district={alert.district ?? ''} officer="District Collector" leaseId={alert.lease_id} onLease={noop} theme={theme} />
+        {view === 'ground' && alert.has_before_after ? <GroundPanel leaseId={alert.lease_id} theme={theme} compact />
+          : <ChangeReview district={alert.district ?? ''} officer="District Collector" leaseId={alert.lease_id} onLease={noop} theme={theme} />}
       </Suspense>
     </div>
     <div className="pane evidence-facts">
@@ -112,7 +120,7 @@ function Evidence({ alert, theme }: { alert: LeaseAlert; theme: 'light' | 'dark'
       {alert.field_report ? <FieldReportBar alert={alert} /> : <p className="muted">{t('no_field_report')}</p>}
       <details className="evidence-answers"><summary>{t('decide_answers')}</summary>
         <ul className="decide-answers">
-          {(['alert', 'boundary', 'volume', 'records', 'environment'] as const).map((s) => {
+          {(['ground', 'alert', 'boundary', 'volume', 'records', 'environment'] as const).filter((s) => s !== 'ground' || alert.has_before_after).map((s) => {
             const a = alert.steps?.[s];
             return <li key={s}><span>{t(`step_${s}` as Key)}</span><b>{a?.answer ? t(`ans_${a.answer}` as Key) : '–'}</b>{a?.note && <small>{a.note}</small>}</li>;
           })}

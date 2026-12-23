@@ -254,3 +254,21 @@
 @media (max-width: 900px) { .ground-panel { grid-template-columns:1fr; } .ground-frame { height:auto; width:100%; } }
 .ground-side .sample-notice.real { border-color:color-mix(in srgb,var(--info, #2f6fb0) 35%,var(--border)); background:color-mix(in srgb,var(--info, #2f6fb0) 7%,var(--card)); }
 .ground-side .sample-notice.real > svg { color:var(--info, #2f6fb0); }
+
+/* Hyperspectral check for the flying squad and the Collector. */
+.geo-dug { fill:color-mix(in srgb,#C2410C 30%,transparent); stroke:#C2410C; stroke-width:2; vector-effect:non-scaling-stroke; }
+.geo-dug.inside { fill:color-mix(in srgb,#2563EB 18%,transparent); stroke:#2563EB; stroke-dasharray:5 3; }
+.lg-dug { display:inline-block; width:12px; height:9px; margin-right:5px; border:2px solid #C2410C; background:color-mix(in srgb,#C2410C 30%,transparent); vertical-align:-1px; }
+.squad-dug { margin-top:12px; padding-top:10px; border-top:1px solid var(--border); }
+.squad-dug h3 { margin:0 0 2px; font-size:14px; }
+.squad-dug-list { display:flex; flex-direction:column; gap:6px; margin:8px 0 0; padding:0; list-style:none; }
+.squad-dug-list li { display:grid; grid-template-columns:36px 1fr auto; align-items:center; gap:8px; min-height:44px; padding:4px 6px; border:1px solid var(--border); border-radius:8px; }
+.squad-dug-id { font-weight:700; font-variant-numeric:tabular-nums; }
+.squad-dug-list small { display:block; color:var(--muted-foreground); }
+.squad-dug-list small.out { color:var(--destructive); }
+.squad-dug-list .btn { min-width:40px; min-height:40px; display:grid; place-items:center; }
+.evidence-imagery { position:relative; }
+.evidence-switch { align-self:flex-start; margin:0 0 8px; }
+.evidence-imagery > .evidence-switch { flex:none; align-self:flex-start; }
+.ground-panel.compact { grid-template-columns:minmax(0,1fr) 230px; }
+.ground-panel.compact .ground-side { font-size:12px; }

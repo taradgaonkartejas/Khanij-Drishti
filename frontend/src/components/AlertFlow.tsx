@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Camera, Check, ClipboardCheck, ExternalLink, FileText, Inbox, Undo2, Info, MapPin, Send, ShieldAlert, XCircle } from 'lucide-react';
 import type { FeatureCollection, MultiPolygon, Polygon } from 'geojson';
-import { alertApi, caseApi, leaseApi, reportUrl, type CandidateProps, type LeaseAlert, type LeaseAlertSummary, type AlertSummaryLine, type LeaseDetail, type LeaseRisk, type OfficerStep } from '../api';
+import { alertApi, beforeAfterApi, caseApi, leaseApi, reportUrl, type BeforeAfterSite, type CandidateProps, type LeaseAlert, type LeaseAlertSummary, type AlertSummaryLine, type LeaseDetail, type LeaseRisk, type OfficerStep } from '../api';
 import { GeoCanvas, GeoPath, ScaleBar, boundsOf } from './GeoCanvas';
 import { FieldReportBar, PhotoStrip } from './flowShared';
 import { SquadCamera, liveCameraAvailable, type Fix } from './SquadCamera';
@@ -275,6 +275,8 @@ function OfficerCase({ alertId, district, theme, officer, onExit }: {
 const SQUAD_STEPS = ['site', 'check', 'submit'] as const;
 type SquadStep = typeof SQUAD_STEPS[number];
 const CHECKS = ['digging_seen', 'machines_present', 'vehicles_loading', 'pillars_found'] as const;
+// Extra check when the alert has hyperspectral / LISS-IV dug patches: the squad confirms it walked them.
+const DUG_CHECK = 'dug_patches_visited';
 const SQUAD = 'Flying squad';
 
 function currentPosition(): Promise<{ lat: number; lon: number } | null> {
@@ -295,8 +297,21 @@ function SquadVisit({ alertId, onExit }: { alertId: string; onExit: (msg: string
   const [error, setError] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const [camera, setCamera] = useState(false);
+  const [site, setSite] = useState<BeforeAfterSite | null>(null);
 
   useEffect(() => { alertApi.get(alertId).then(setAlert).catch((e: Error) => setError(e.message)); }, [alertId]);
+  useEffect(() => {
+    setSite(null);
+    if (alert?.has_before_after) beforeAfterApi.forLease(alert.lease_id).then(setSite).catch(() => setSite(null));
+  }, [alert?.lease_id, alert?.has_before_after]);
+  // Dug patches from the Hyperspectral check, largest outside the lease first: each is a place to visit.
+  const patches = useMemo(() => [...(site?.digging ?? [])]
+    .sort((a, b) => b.outside_ha - a.outside_ha || b.area_ha - a.area_ha)
+    .map((d, i) => {
+      const bb = boundsOf([d.geometry], 0);
+      return bb ? { id: `D${i + 1}`, d, lat: (bb[1] + bb[3]) / 2, lon: (bb[0] + bb[2]) / 2 } : null;
+    }).filter((p): p is NonNullable<typeof p> => !!p), [site]);
+  const checkList = useMemo(() => patches.length ? [DUG_CHECK, ...CHECKS] : [...CHECKS], [patches.length]);
   useEffect(() => {
     if (!alert) return;
     Promise.all([leaseApi.lease(alert.lease_id), leaseApi.candidates(alert.lease_id).catch(() => null)])
@@ -306,12 +321,13 @@ function SquadVisit({ alertId, onExit }: { alertId: string; onExit: (msg: string
   // Where to go: the largest change patch outside the lease, else the middle of the lease.
   const target = useMemo(() => {
     if (!geo || !bounds) return null;
+    if (patches.length) return { lat: patches[0].lat, lon: patches[0].lon, what: patches[0].id };
     const outside = (geo.cands?.features ?? []).filter((f) => f.properties.location === 'outside')
       .sort((a, b) => b.properties.area_m2 - a.properties.area_m2)[0];
     const bb = outside ? boundsOf([outside.geometry], 0) : boundsOf([geo.detail.lease.geometry], 0);
     if (!bb) return null;
     return { lat: (bb[1] + bb[3]) / 2, lon: (bb[0] + bb[2]) / 2, what: outside ? outside.properties.candidate_id : null };
-  }, [geo, bounds]);
+  }, [geo, bounds, patches]);
 
   if (error && !alert) return <section className="screen-page"><div className="error" role="alert"><Info size={16} />{t('api_error')} <small>({error})</small></div></section>;
   if (!alert) return <section className="screen-page"><div className="pane-empty">{t('loading')}</div></section>;
@@ -377,26 +393,42 @@ function SquadVisit({ alertId, onExit }: { alertId: string; onExit: (msg: string
             <GeoPath geometry={geo.detail.lease.geometry} className="geo-lease" title={alert.lease_id} />
             {geo.cands?.features.map((f) => <GeoPath key={f.properties.candidate_id} geometry={f.geometry}
               className={`geo-cand ${f.properties.location}`} title={`${f.properties.candidate_id} · ${ha(f.properties.area_m2)} ha`} />)}
+            {patches.map((p) => <GeoPath key={p.id} geometry={p.d.geometry} className={`geo-dug ${p.d.outside_ha > 0 ? 'outside' : 'inside'}`}
+              title={`${p.id} · ${p.d.area_ha.toFixed(1)} ha`} />)}
             <ScaleBar bounds={bounds} />
           </GeoCanvas> : <div className="pane-empty">{t('loading')}</div>}
           <div className="geo-legend"><span><i className="lg-lease" />{t('lease_boundary')}</span>
-            <span><i className="lg-ring" />{t('audit_ring')}</span><span><i className="lg-out" />{t('change_outside')}</span></div>
+            <span><i className="lg-ring" />{t('audit_ring')}</span><span><i className="lg-out" />{t('change_outside')}</span>
+            {patches.length > 0 && <span><i className="lg-dug" />{t('squad_dug_legend')}</span>}</div>
         </div>
         <div className="pane squad-goto">
           <h2><MapPin size={18} />{t('squad_go_to')}</h2>
           {target ? <>
             <p className="squad-coords">{target.lat.toFixed(5)}° N, {target.lon.toFixed(5)}° E</p>
-            <p className="muted">{target.what ? `${t('squad_patch')} ${target.what}` : t('squad_lease_centre')}</p>
+            <p className="muted">{patches.length ? `${t('squad_dug_first')} ${target.what}` : target.what ? `${t('squad_patch')} ${target.what}` : t('squad_lease_centre')}</p>
             <a className="btn primary" href={`https://www.google.com/maps/search/?api=1&query=${target.lat.toFixed(6)},${target.lon.toFixed(6)}`}
               target="_blank" rel="noreferrer"><ExternalLink size={14} />{t('open_in_maps')}</a>
           </> : <p className="muted">{t('loading')}</p>}
+          {patches.length > 0 && <div className="squad-dug">
+            <h3>{t('squad_dug_title')}</h3>
+            <p className="muted small">{t('squad_dug_hint')}{site?.after.date ? ` (${site.before.date ?? '–'} → ${site.after.date})` : ''}</p>
+            <ol className="squad-dug-list">
+              {patches.slice(0, 8).map((p) => <li key={p.id}>
+                <span className="squad-dug-id">{p.id}</span>
+                <span><b>{p.d.area_ha.toFixed(1)} ha</b> <small className={p.d.outside_ha > 0 ? 'out' : 'in'}>
+                  {p.d.outside_ha > 0 ? `${p.d.outside_ha.toFixed(1)} ha ${t('outside_lease').toLowerCase()}` : t('inside_lease')}</small></span>
+                <a className="btn sm" href={`https://www.google.com/maps/search/?api=1&query=${p.lat.toFixed(6)},${p.lon.toFixed(6)}`}
+                  target="_blank" rel="noreferrer" aria-label={`${t('open_in_maps')} ${p.id}`}><ExternalLink size={13} /></a>
+              </li>)}
+            </ol>
+          </div>}
           <p className="muted small">{t('squad_safety')}</p>
         </div>
       </div>}
       {step === 'check' && <div className="pane squad-check">
         <h2>{t('squad_step_check')}</h2>
         <div className="squad-checks">
-          {CHECKS.map((c) => <label key={c} className={`squad-toggle ${checks[c] ? 'on' : ''}`}>
+          {checkList.map((c) => <label key={c} className={`squad-toggle ${checks[c] ? 'on' : ''}`}>
             <input type="checkbox" checked={!!checks[c]} onChange={(e) => setChecks({ ...checks, [c]: e.target.checked })} />
             <span>{t(`check_${c}` as Key)}</span></label>)}
         </div>
@@ -419,7 +451,7 @@ function SquadVisit({ alertId, onExit }: { alertId: string; onExit: (msg: string
       {step === 'submit' && <div className="pane squad-check">
         <h2>{t('squad_step_submit')}</h2>
         <ul className="decide-answers">
-          {CHECKS.map((c) => <li key={c}><span>{t(`check_${c}` as Key)}</span><b>{checks[c] ? t('yes') : t('no')}</b></li>)}
+          {checkList.map((c) => <li key={c}><span>{t(`check_${c}` as Key)}</span><b>{checks[c] ? t('yes') : t('no')}</b></li>)}
           <li><span>{t('squad_illegal_q')}</span><b>{illegal === null ? '–' : illegal ? t('yes') : t('no')}</b></li>
           <li><span>{t('squad_note')}</span><b>{note.trim() || '–'}</b></li>
           <li><span>{t('photos')}</span><b>{alert.field_photos.length}</b></li>
