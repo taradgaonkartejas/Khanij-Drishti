@@ -46,7 +46,7 @@ export default function App() {
       <a className="skip-link" href="#main-content">Skip to workspace</a>
       <aside className="app-sidebar" aria-label="Application navigation">
         <div className="sidebar-brand-row">
-          <a className="sidebar-brand" href="#main-content" aria-label="KhanijDrishti home">
+          <a className="sidebar-brand" href="/" aria-label="KhanijDrishti home">
             <span className="brand-symbol"><Mountain size={21} strokeWidth={2.4} /></span>
             <span className="sidebar-brand-copy"><strong>{t('app_title')}</strong><small>{t('app_subtitle')}</small></span>
           </a>

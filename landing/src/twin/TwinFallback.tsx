@@ -17,6 +17,7 @@ export function TwinFallback({ layers, survey }: { layers: LayerState; survey: n
       state={latest ? LATEST : EARLIER}
       detections={detections}
       lease={layers.lease}
+      resolution={520}
       label={`Map of the site at the ${latest ? 'latest' : 'earlier'} survey`}
       className={`size-full transition-opacity ${layers.terrain ? '' : 'opacity-60 grayscale'}`}
     />

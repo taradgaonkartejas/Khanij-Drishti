@@ -1,6 +1,7 @@
 # KhanijDrishti hackathon POC (Jensen-vdia Energies)
 # Start everything:   docker compose up --build
-#   Web   http://localhost:8080
+#   Web   http://localhost:8080       (landing page)
+#   App   http://localhost:8080/app/  (officer app)
 #   API   http://localhost:8000/docs
 #   DB    localhost:5432  (khanij / khanij)
 name: khanijdrishti
@@ -120,7 +121,9 @@ services:
 
   web:
     build:
-      context: ./frontend     # React app, served by nginx; /api is proxied to the api service
+      context: ./frontend     # officer app at /app/, served by nginx; /api is proxied to the api service
+      additional_contexts:
+        landing: ./landing    # landing page at /
       args:
         VITE_TERRAIN_DEMO_ENABLED: ${VITE_TERRAIN_DEMO_ENABLED:-true}
     ports: ["${WEB_PORT:-8080}:80"]

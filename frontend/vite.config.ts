@@ -4,7 +4,15 @@ import cesium from 'vite-plugin-cesium';
 
 // `npm run dev` proxies /api to the FastAPI container on localhost:8000.
 export default defineConfig({
-  plugins: [react(), cesium()],
+  // The landing page is served at /; this app lives under /app/ on the same host.
+  base: '/app/',
+  plugins: [
+    react(),
+    cesium(),
+    // The Cesium plugin copies its files to dist/<base>/cesium, so the app has to build into dist/<base> too.
+    // Set after cesium() on purpose: that plugin must still see the default outDir.
+    { name: 'build-into-base', config: () => ({ build: { outDir: 'dist/app' } }) },
+  ],
   server: {
     host: '0.0.0.0',
     allowedHosts: true,

@@ -1,5 +1,5 @@
 import { PerformanceMonitor, Stars } from '@react-three/drei'
-import { Canvas, useFrame } from '@react-three/fiber'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Suspense, useEffect, useMemo, useState } from 'react'
 import * as THREE from 'three'
 import type { QualityTier } from '../lib/capability'
@@ -61,7 +61,13 @@ function Scene({ rig, labels, pointer, tier, onReady }: Omit<JourneyCanvasProps,
     return { region: blank(), change: blank(), river: blank(), ...createGroundAnchors(rig) }
   }, [rig])
   useEffect(() => () => disposeSiteUniforms(uniforms), [uniforms])
-  useEffect(onReady, [onReady])
+  const { gl, scene, camera } = useThree()
+  useEffect(() => {
+    // Compile the hidden terrain shaders now, not when the camera first reaches them.
+    let live = true
+    void gl.compileAsync(scene, camera).then(() => { if (live) onReady() })
+    return () => { live = false }
+  }, [gl, scene, camera, onReady])
   useFrame((_, delta) => {
     uniforms.uTime.value += Math.min(delta, 0.1)
   }, -2)

@@ -7,7 +7,7 @@ steps can be shown; say so out loud once at the start.
 ## Before the rehearsal (10 minutes)
 
 1. `./scripts/demo_up.sh --fresh` in WSL. It must end with **Demo ready.** Every line must be `[ok]`.
-2. Open http://localhost:8080 and http://localhost:8000/docs. Check the seed printed `[ok]` for the mining officer,
+2. Open http://localhost:8080/app/ and http://localhost:8000/docs. Check the seed printed `[ok]` for the mining officer,
    flying squad and Collector inboxes.
 3. `./scripts/backup_demo.sh` so a clean state can be restored in one minute if a step goes wrong.
 4. Laptop: power plugged in, notifications off, browser zoom 100 %, second tab with the backup video.

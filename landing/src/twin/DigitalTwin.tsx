@@ -80,16 +80,16 @@ export function DigitalTwin() {
   const nearest = survey < 0.02 ? SURVEYS.earlier : survey > 0.98 ? SURVEYS.latest : 'Between surveys'
 
   return (
-    <section ref={section} id="platform" tabIndex={-1} aria-labelledby="twin-title" className="relative overflow-hidden bg-[radial-gradient(70%_60%_at_50%_58%,#0d2438,var(--color-ink)_75%)] pt-24 lg:pt-32">
+    <section ref={section} id="platform" tabIndex={-1} aria-labelledby="twin-title" className="relative overflow-clip bg-[radial-gradient(70%_60%_at_50%_58%,#0d2438,var(--color-ink)_75%)] pt-24 lg:pt-32">
       <div className="shell relative z-10 grid gap-5 lg:grid-cols-[1.9fr_1fr] lg:items-end">
-        <RevealLines id="twin-title" lines={['3D Mining Intelligence,', 'built from the ground up.']} className="display" />
+        <RevealLines id="twin-title" lines={['3D Mining Intelligence,', 'survey by survey.']} className="display" />
         <Reveal delay={0.15} className="lg:justify-self-end">
           <p className="lede max-w-md">Turn the site, switch its layers and move between two surveys. The terrain, detections and measurements change together.</p>
         </Reveal>
       </div>
 
       <div className="relative mt-8 lg:mt-0">
-        <div ref={viewport} className="relative h-[68svh] min-h-[26rem] cursor-grab active:cursor-grabbing lg:h-[92svh] lg:min-h-[46rem]">
+        <div ref={viewport} className="sticky top-16 z-20 h-[44svh] min-h-[17rem] cursor-grab border-b border-white/10 bg-ink active:cursor-grabbing lg:relative lg:top-0 lg:z-auto lg:h-[92svh] lg:border-0 lg:bg-transparent lg:min-h-[46rem]">
           {webgl ? (
             mount && (
               <Suspense fallback={<p className="absolute inset-0 grid place-items-center text-muted">Loading the terrain model</p>}>
@@ -102,14 +102,14 @@ export function DigitalTwin() {
           {webgl && (
             <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
               {SCENE_LABELS.map(({ id, text, color }) => (
-                <div key={id} ref={labels.register(id)} className="invisible absolute left-0 top-0">
+                <div key={id} ref={labels.register(id)} className={`invisible absolute left-0 top-0 ${id === 'sand' || id === 'westPit' ? 'max-sm:hidden' : ''}`}>
                   <span className="absolute -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-md border bg-ink/85 px-2.5 py-1 text-xs font-semibold" style={{ borderColor: `${color}99` }}>{text}</span>
                 </div>
               ))}
             </div>
           )}
           {webgl && (
-            <div className="absolute bottom-3 right-[clamp(1.25rem,4vw,3rem)] flex gap-1.5 lg:bottom-40">
+            <div className="absolute bottom-3 right-[max(clamp(1.25rem,4vw,3rem),calc((100vw-82rem)/2+3rem))] flex gap-1.5 lg:bottom-40">
               <ViewButton label="Zoom in" onClick={() => controls.current?.zoom(0.8)}><Plus size={18} /></ViewButton>
               <ViewButton label="Zoom out" onClick={() => controls.current?.zoom(1.25)}><Minus size={18} /></ViewButton>
               <ViewButton label="Reset view" onClick={() => controls.current?.reset()}><RotateCcw size={17} /></ViewButton>
@@ -121,7 +121,7 @@ export function DigitalTwin() {
           <fieldset className="glass pointer-events-auto self-center rounded-xl p-2.5 lg:p-3">
             <legend className="sr-only">Map layers</legend>
             <p className="px-2 pb-1.5 pt-1 text-sm font-semibold" aria-hidden>Layers</p>
-            <div className="grid xs:grid-cols-2 lg:grid-cols-1">
+            <div className="grid grid-cols-2 gap-x-2 lg:grid-cols-1">
               {LAYERS.map(({ id, name, swatch }) => {
                 const on = layers[id]
                 return (
@@ -130,7 +130,7 @@ export function DigitalTwin() {
                     type="button"
                     aria-pressed={on}
                     onClick={() => setLayers((state) => ({ ...state, [id]: !state[id] }))}
-                    className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-2 text-left text-sm transition-colors hover:bg-white/5 ${on ? 'text-text' : 'text-muted'}`}
+                    className={`flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg px-2 text-left text-[0.8rem] leading-tight lg:gap-3 lg:text-sm transition-colors hover:bg-white/5 ${on ? 'text-text' : 'text-muted'}`}
                   >
                     <motion.span className="h-5 w-1 rounded-full" animate={{ backgroundColor: on ? swatch : '#33475b', scaleY: on ? 1 : 0.45 }} />
                     <span className="flex-1">{name}</span>
@@ -158,7 +158,7 @@ export function DigitalTwin() {
             </dl>
           </div>
 
-          <div className="glass pointer-events-auto rounded-xl px-4 py-3 lg:col-span-3 lg:mx-auto lg:w-full lg:max-w-3xl lg:px-6">
+          <div className="glass pointer-events-auto order-first rounded-xl px-4 py-3 lg:order-none lg:col-span-3 lg:mx-auto lg:w-full lg:max-w-3xl lg:px-6">
             <div className="flex items-center gap-3 sm:gap-5">
               <DateButton active={survey < 0.02} onClick={() => choose(0)}>{SURVEYS.earlier}</DateButton>
               <input

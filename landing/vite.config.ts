@@ -4,7 +4,12 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  server: { port: 5180, strictPort: true },
+  server: {
+    port: 5180,
+    strictPort: true,
+    // Links to the officer app work in development while the Docker stack is up.
+    proxy: { '/app': 'http://localhost:8080', '/api': 'http://localhost:8080' },
+  },
   preview: { port: 4180, strictPort: true },
   build: {
     // three.js alone is ~700 kB and drei/fiber add the rest; it only loads with the lazy 3D chunks.

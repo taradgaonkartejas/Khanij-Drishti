@@ -200,11 +200,11 @@ def main() -> int:
         (OUT / f"report_{district.lower()}.pdf").write_bytes(pdf)
         check(f"executive report {district}", pdf.startswith(b"%PDF-"), f"data/demo/report_{district.lower()}.pdf")
 
-    print("\nGuided flow: open http://localhost:8080 and switch Preview role to walk each inbox.")
+    print("\nGuided flow: open http://localhost:8080/app/ and switch Preview role to walk each inbox.")
     print("\nPending halt recommendations:")
     for r in pending:
         print(f"  {r['lease_id']:15} {','.join(r['basis']):28} {r['rec_id']}")
-    print("\nWeb app http://localhost:8080   API docs http://localhost:8000/docs")
+    print("\nWeb app http://localhost:8080/app/   API docs http://localhost:8000/docs")
     if failures:
         print(f"\n{len(failures)} check(s) failed: {', '.join(failures)}")
         return 1

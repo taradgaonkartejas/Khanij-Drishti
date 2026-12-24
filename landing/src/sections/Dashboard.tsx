@@ -30,7 +30,7 @@ const panel = {
   hidden: { opacity: 0, y: 26 },
   shown: { opacity: 1, y: 0, transition: { duration: 0.7, ease: [0.16, 1, 0.3, 1] as const } },
 }
-const PANEL = 'rounded-lg border border-white/10 bg-ink-2'
+const PANEL = 'min-w-0 rounded-lg border border-white/10 bg-ink-2'
 
 export function Dashboard() {
   return (
@@ -62,7 +62,7 @@ export function Dashboard() {
             <Logo className="origin-left scale-90" />
             <span className="text-sm text-muted">District overview</span>
           </motion.div>
-          <div className="grid gap-3 lg:grid-cols-12 lg:gap-4">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-12 lg:gap-4">
             <motion.dl variants={panel} className={`${PANEL} grid grid-cols-2 lg:col-span-12 lg:grid-cols-4`}>
               {STATS.map(({ label, value, color }, i) => (
                 <div key={label} className={`p-4 lg:p-6 ${i % 2 ? 'border-l border-white/10' : ''} ${i > 1 ? 'border-t border-white/10 lg:border-t-0' : ''} ${i === 2 ? 'lg:border-l' : ''}`}>

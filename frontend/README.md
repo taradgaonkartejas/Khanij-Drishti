@@ -8,12 +8,12 @@ React 19 + TypeScript + Vite + CesiumJS. No login for the POC; pick a role in th
 docker compose up db api        # from the repo root: database + API on :8000
 cd frontend
 npm install
-npm run dev                     # http://localhost:5173  (/api is proxied to :8000)
+npm run dev                     # http://localhost:5173/app/  (/api is proxied to :8000)
 ```
 
 ## Production build (what the demo uses)
 
-`docker compose up --build` builds this folder into the `web` container: http://localhost:8080
+`docker compose up --build` builds this folder into the `web` container: http://localhost:8080/app/ (the landing page from `../landing` is at `/`)
 
 ## Where things are
 

@@ -18,7 +18,8 @@ docker compose up --build
 
 | What | Where |
 |---|---|
-| Web app | http://localhost:8080 |
+| Landing page | http://localhost:8080 |
+| Officer app | http://localhost:8080/app/ |
 | API docs | http://localhost:8000/docs |
 | PostGIS | `localhost:5432`, database/user `khanij`; set `POSTGRES_PASSWORD` in `.env` |
 | MinIO Console | http://localhost:9001 (local-only; credentials are in `.env`) |
@@ -50,6 +51,7 @@ api/            FastAPI + loader (Python 3.12)
   app/load.py     loads data into PostGIS
   app/schema.sql  tables
 frontend/       React + TypeScript + CesiumJS web app (see frontend/README.md)
+landing/        React + Three.js landing page, served at / by the web container
 web/            old single-page placeholder, no longer used (safe to delete)
 scripts/        sync_data, reset_demo
 data/           local copy of the data pack (not in git)
