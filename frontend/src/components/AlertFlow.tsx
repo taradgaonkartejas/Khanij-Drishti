@@ -175,14 +175,13 @@ function OfficerCase({ alertId, district, theme, officer, onExit }: {
   // Showcase sites (before/after pack, SIMULATED) have only the ground-type evidence; the Ground type step shows
   // only where a before/after site exists for the lease.
   const skipped = useMemo(() => new Set<OfficerStep>(alert && !alert.simulated ? ['records', 'environment'] : []), [alert]);
-  // An alert raised from a before/after pair (hyperspectral / LISS-IV) opens on the Hyperspectral check that found it;
-  // the Sentinel-2 change map follows as the second look.
+  // A lease with a before/after pair (hyperspectral / LISS-IV) opens on the Hyperspectral check, whichever check
+  // raised the alert; the Sentinel-2 change map follows as the second look.
   const steps = useMemo(() => {
     if (!alert) return STEPS;
     if (isShowcase(alert)) return ['ground', 'decide'] as OfficerStep[];
     const list = STEPS.filter((s) => !skipped.has(s) && (s !== 'ground' || alert.has_before_after));
-    return alert.reason.source === 'before_after' && alert.has_before_after
-      ? ['ground' as OfficerStep, ...list.filter((s) => s !== 'ground')] : list;
+    return alert.has_before_after ? ['ground' as OfficerStep, ...list.filter((s) => s !== 'ground')] : list;
   }, [alert, skipped]);
   useEffect(() => { if (alert && !steps.includes(step)) setStep(steps[0]); }, [alert, steps, step]);
   const idx = steps.indexOf(step);
@@ -218,6 +217,7 @@ function OfficerCase({ alertId, district, theme, officer, onExit }: {
         <strong>{lease}</strong><LeaseTag simulated={alert.simulated} quality={alert.boundary_quality} />
         <span className="muted">{alert.lessee ?? '–'} · {alert.mineral ?? '–'} · {alert.alert_id}
           {alert.case_id ? ` · ${alert.case_id}` : ''}</span>
+        <a className="btn ghost sm" href={reportUrl(scope || undefined)} target="_blank" rel="noreferrer"><FileText size={13} />{t('exec_report_pdf')}</a>
       </div>
       <ol className="guided-steps" aria-label={t('guided_steps')}>
         {steps.map((s, i) => <li key={s} className={s === step ? 'on' : alert.steps?.[s] ? 'done' : ''}>
