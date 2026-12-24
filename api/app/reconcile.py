@@ -210,6 +210,10 @@ def reconcile(lease: dict, start: str, end: str, systems: StateSystems, audit_ro
     }
 
 
+class RecordsUnavailable(ValueError):
+    """A real lease: no state-system records are connected, so reconciliation would only show invented numbers."""
+
+
 class LeaseNotFound(LookupError):
     pass
 
@@ -223,6 +227,9 @@ def verify_lease(lease_id: str, start: str, end: str, measured: dict | None = No
     lease = one("SELECT * FROM leases WHERE lease_id=%s", (lease_id,))
     if not lease:
         raise LeaseNotFound(f"lease {lease_id} not found")
+    if not lease["simulated"]:
+        raise RecordsUnavailable(f"lease {lease_id} is a real lease: dispatch, weighbridge and MCDR records are not "
+                                 "connected, so it can be audited for boundary change but not reconciled")
     from .environment import assess, environment_systems
     from .db import rows
     audit_row = next((r for r in lease_audit(aoi=lease["aoi_id"])["leases"] if r["lease_id"] == lease_id), None)

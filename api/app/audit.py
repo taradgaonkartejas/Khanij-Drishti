@@ -3,7 +3,7 @@
 For every lease, change candidates from the latest completed `change.detect` run of its AOI (or one
 named run) are split into change **inside** the lease and change in the **outside ring** (the band
 `buffer_m` wide around the boundary). Inside change is expected mining activity and feeds L2;
-outside change is a boundary-violation *candidate* for officer review. Leases are ranked by outside
+outside change (ground inside another lease is left out) is a boundary-violation *candidate* for officer review. Leases are ranked by outside
 area, then inside area.
 """
 from __future__ import annotations
@@ -51,7 +51,7 @@ zones AS (
   SELECT l.*, r.job_id, r.before_date, r.after_date, r.method, r.method_version,
          coalesce(%(buffer_m)s::integer, l.audit_buffer_m) AS buffer_m,
          ST_Difference(ST_Buffer(l.geom::geography, coalesce(%(buffer_m)s::integer, l.audit_buffer_m))::geometry,
-                       l.geom) AS ring
+                       (SELECT ST_Union(o.geom) FROM leases o WHERE o.aoi_id = l.aoi_id AND o.simulated = l.simulated)) AS ring
   FROM leases l LEFT JOIN runs r ON r.aoi_id = l.aoi_id
   WHERE (%(aoi)s::text IS NULL OR l.aoi_id = %(aoi)s::text)
     AND (%(district)s::text IS NULL OR l.district = %(district)s::text)
@@ -67,7 +67,7 @@ hits AS (
   WHERE c.review_status <> 'rejected' AND c.area_m2 >= %(min_candidate_m2)s
 )
 SELECT z.lease_id, z.aoi_id, z.district, z.mineral, z.lessee, z.valid_from, z.valid_to,
-       z.planted_scenario, z.simulated, z.buffer_m, round((z.area_ha)::numeric, 2) AS lease_area_ha,
+       z.planted_scenario, z.simulated, z.boundary_quality, z.buffer_m, round((z.area_ha)::numeric, 2) AS lease_area_ha,
        z.job_id, z.before_date, z.after_date, z.method, z.method_version,
        round(coalesce(sum(h.inside_m2), 0)::numeric, 1) AS inside_change_m2,
        round(coalesce(sum(h.outside_m2), 0)::numeric, 1) AS outside_change_m2,
@@ -78,7 +78,7 @@ SELECT z.lease_id, z.aoi_id, z.district, z.mineral, z.lessee, z.valid_from, z.va
          ORDER BY h.outside_m2 DESC) FILTER (WHERE h.candidate_id IS NOT NULL), '[]'::json) AS candidates
 FROM zones z LEFT JOIN hits h ON h.lease_id = z.lease_id
 GROUP BY z.lease_id, z.aoi_id, z.district, z.mineral, z.lessee, z.valid_from, z.valid_to, z.planted_scenario,
-         z.simulated, z.buffer_m, z.area_ha, z.job_id, z.before_date, z.after_date, z.method, z.method_version
+         z.simulated, z.boundary_quality, z.buffer_m, z.area_ha, z.job_id, z.before_date, z.after_date, z.method, z.method_version
 ORDER BY outside_change_m2 DESC, inside_change_m2 DESC, z.lease_id
 """
 
@@ -119,7 +119,8 @@ def lease_audit(aoi: str | None = None, district: str | None = None, job_id: UUI
         "lease_count": len(leases),
         "flagged_count": sum("outside_boundary_candidate" in r["flags"] for r in leases),
         "leases": leases,
-        "simulated_leases": True,
+        "simulated_leases": any(r["simulated"] for r in leases),
+        "real_leases": sum(not r["simulated"] for r in leases),
         "disclaimer": DISCLAIMER,
     }
 
@@ -155,7 +156,7 @@ def lease_candidates(lease_id: str, buffer_m: int | None = None,
     WITH z AS (
       SELECT l.lease_id, l.aoi_id, l.geom,
              ST_Difference(ST_Buffer(l.geom::geography, coalesce(%(b)s::integer, l.audit_buffer_m))::geometry,
-                           l.geom) AS ring
+                       (SELECT ST_Union(o.geom) FROM leases o WHERE o.aoi_id = l.aoi_id AND o.simulated = l.simulated)) AS ring
       FROM leases l WHERE l.lease_id = %(l)s),
     r AS (SELECT job_id FROM change_runs c JOIN z USING (aoi_id) ORDER BY completed_at DESC LIMIT 1)
     SELECT c.job_id, c.candidate_id, c.area_m2, c.change_score, c.mean_dbsi, c.mean_dndvi, c.review_status,

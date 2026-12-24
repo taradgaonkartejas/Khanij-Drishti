@@ -41,14 +41,18 @@ CREATE TABLE leases (
   mineral_class     text NOT NULL DEFAULT 'major',
   lease_type        text NOT NULL DEFAULT 'mining lease',
   lessee            text,
-  valid_from        date NOT NULL,
-  valid_to          date NOT NULL,
+  valid_from        date,              -- NULL only for real leases whose documents give no validity
+  valid_to          date,
   area_ha           numeric NOT NULL,
   audit_buffer_m    integer NOT NULL DEFAULT 500,
   approved_annual_quota_t   numeric,   -- approved mining-plan quota (SIMULATED)
   approved_monthly_quota_t  numeric,
   planted_scenario  text,
   simulated         boolean NOT NULL DEFAULT true,
+  boundary_quality  text,              -- real leases only: surveyed / digitised / published_extent
+  area_ha_stated    numeric,           -- real leases only: area in the source document
+  source            text,
+  source_url        text,
   geom              geometry(MultiPolygon, 4326) NOT NULL,
   CHECK (valid_to >= valid_from),
   CHECK (ST_IsValid(geom))

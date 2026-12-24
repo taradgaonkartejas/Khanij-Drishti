@@ -53,7 +53,7 @@ def lease_risk(lease_id: str, start: str = "2024-01", end: str = "2025-12") -> d
 def risk_ranking(district: str | None = None, aoi: str | None = None,
                  start: str = "2024-01", end: str = "2025-12") -> list[dict[str, Any]]:
     ids = [r["lease_id"] for r in rows(
-        """SELECT lease_id FROM leases WHERE (%(d)s::text IS NULL OR district=%(d)s::text)
+        """SELECT lease_id FROM leases WHERE simulated AND coalesce(boundary_quality, '') <> 'showcase' AND (%(d)s::text IS NULL OR district=%(d)s::text)
              AND (%(a)s::text IS NULL OR aoi_id=%(a)s::text) ORDER BY lease_id""", {"d": district, "a": aoi})]
     ranked = sorted((lease_risk(i, start, end) for i in ids), key=lambda r: -r["score"])
     for n, r in enumerate(ranked, start=1):
@@ -90,7 +90,10 @@ def list_halts(status: str | None = None) -> list[dict]:
                    ORDER BY created_at DESC""", {"s": status})
 
 
-def decide_halt(rec_id: UUID, decision: str, officer: str, reason: str | None) -> dict[str, Any]:
+def decide_halt(rec_id: UUID, decision: str, officer: str, reason: str | None,
+                case_id: str | None = None) -> dict[str, Any]:
+    """Approve or reject a pending halt. On approval the order goes on `case_id` when given (the case the
+    lease alert opened at step 1), otherwise on a new case."""
     officer = _need_officer(officer)
     if decision not in ("approve", "reject"):
         raise WorkflowError("decision must be approve or reject.")
@@ -106,8 +109,15 @@ def decide_halt(rec_id: UUID, decision: str, officer: str, reason: str | None) -
     if status == "approved":
         # Open the case first: if evidence capture fails, the recommendation stays pending.
         period = rec["risk"]["period"]
-        case = create_case(rec["lease_id"], officer, period["start"], period["end"],
-                           {"type": "halt_recommendation", "rec_id": str(rec_id), "basis": rec["basis"]})
+        if case_id:
+            case = get_case(case_id)
+            if case["status"] == "closed":
+                with cursor() as cur:
+                    cur.execute("UPDATE enforcement_cases SET status='open' WHERE case_id=%s", (case_id,))
+                case = get_case(case_id)
+        else:
+            case = create_case(rec["lease_id"], officer, period["start"], period["end"],
+                               {"type": "halt_recommendation", "rec_id": str(rec_id), "basis": rec["basis"]})
     with cursor() as cur:
         cur.execute("""UPDATE halt_recommendations SET status=%s, decided_at=now(), decided_by=%s, reason=%s,
                        case_id=%s WHERE rec_id=%s AND status='pending'""",
@@ -349,6 +359,32 @@ def approve_document(case_id: str, doc_id: UUID, officer: str) -> dict:
         _audit(cur, officer, "case", case_id, f"{doc['kind']}_approved",
                {"doc_id": str(doc_id), "lang": doc["lang"], "sha256": doc["sha256"].strip(),
                 "note": "Approved for issue by a person; the system does not send it."})
+    return get_case(case_id)
+
+
+def edit_document(case_id: str, doc_id: UUID, officer: str, text: str) -> dict:
+    """Save a person's wording for a draft as a new draft; the old draft is kept, marked superseded."""
+    officer = _need_officer(officer)
+    text = (text or "").strip()
+    if not text:
+        raise WorkflowError("The order text cannot be empty.")
+    doc = one("SELECT * FROM case_documents WHERE case_id=%s AND doc_id=%s", (case_id, doc_id))
+    if not doc:
+        raise NotFound("document not found")
+    if doc["status"] != "draft":
+        raise WorkflowError(f"Only drafts can be edited (this one is {doc['status']}).")
+    new_id = uuid4()
+    key = f"cases/{case_id}/{doc['kind']}_{new_id}_{doc['lang']}.md"
+    sha = put_derived_object(key, (text + "\n").encode("utf-8"), "text/markdown; charset=utf-8")
+    with cursor() as cur:
+        cur.execute("UPDATE case_documents SET status='superseded' WHERE doc_id=%s AND status='draft'", (doc_id,))
+        if cur.rowcount != 1:
+            raise WorkflowError("This draft was changed by someone else just now.")
+        cur.execute("""INSERT INTO case_documents (doc_id, case_id, kind, lang, object_key, sha256, fact_ids,
+                         created_by) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
+                    (new_id, case_id, doc["kind"], doc["lang"], key, sha, doc["fact_ids"], officer))
+        _audit(cur, officer, "case", case_id, f"{doc['kind']}_edited",
+               {"from_doc_id": str(doc_id), "doc_id": str(new_id), "lang": doc["lang"], "sha256": sha})
     return get_case(case_id)
 
 

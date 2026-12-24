@@ -1,0 +1,3 @@
+lease_id,part,seq,lat,lon
+# Add DGPS / pillar corners here, one row per corner, in order around the boundary. Example:
+# MH-NGP-MUNSAR-MOIL,1,1,"21°24'30.00""N","79°16'20.00""E"

@@ -16,7 +16,7 @@ from . import assets
 from .audit import store_change_run
 from .change import ChangeInputError, detect_change_with_rasters, validate_change_result
 from .config import RABBITMQ_URL
-from .reconcile import LeaseNotFound, verify_lease
+from .reconcile import LeaseNotFound, RecordsUnavailable, verify_lease
 from .db import pool
 from .queueing import DEAD_EXCHANGE, JobEnvelope, MAIN_QUEUE, declare_topology, publish_envelope
 from .storage import get_object
@@ -406,7 +406,7 @@ def on_message(channel, method, properties, body: bytes) -> None:
         assets.finish_job(UUID(envelope.job_id), "cancelled", 100, {"message": "Cancelled by requester."},
                           "job_cancelled", str(exc))
         channel.basic_ack(delivery_tag=method.delivery_tag)
-    except (TerrainInputError, ChangeInputError, LeaseNotFound) as exc:
+    except (TerrainInputError, ChangeInputError, LeaseNotFound, RecordsUnavailable) as exc:
         logger.info("Job input rejected", extra={"job_id": envelope.job_id, "reason": str(exc)})
         assets.update_job_asset_status(UUID(envelope.job_id), "rejected")
         error_code = {"terrain.compare": "invalid_geotiff_pair", "change.detect": "invalid_scene_pair",

@@ -3,12 +3,12 @@ import * as Cesium from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import { AlertTriangle, CircleDot, Clock3, FolderOpen, GitCompareArrows, Mountain, Moon, Satellite, X } from 'lucide-react';
 import type { Feature, FeatureCollection, Geometry, MultiPolygon, Point, Polygon, Position } from 'geojson';
-import { api, leaseApi, type AlertProps, type AuditResult, type CandidateProps, type LeaseProps, type LeaseRisk } from '../api';
+import { api, fileUrl, leaseApi, type AlertProps, type AuditResult, type CandidateProps, type Layer, type LeaseProps, type LeaseRisk, type OsmMineProps, type ReferenceLeaseProps } from '../api';
 import { createSatelliteImageryProvider, createThemeImageryProvider } from '../mapProviders';
 import { fmtCrore, fmtInt } from '../format';
 import { useI18n } from '../i18n';
 import { boundsOf } from './GeoCanvas';
-import { ReviewState, RiskBadge, SimTag, ha } from './leaseShared';
+import { LeaseTag, ReviewState, RiskBadge, SimTag, SourceFilter, ha, matchesSource, validity, type Source } from './leaseShared';
 
 type Fc<G extends Geometry, P> = FeatureCollection<G, P>;
 type ChangeAlert = {
@@ -17,6 +17,8 @@ type ChangeAlert = {
 };
 type LegacyAlert = { kind: 'legacy'; key: string; p: AlertProps; at: Position };
 export type MapAlert = ChangeAlert | LegacyAlert;
+const AI_KINDS = ['m1_mine_probability', 'm2_change', 'm3_riverbed_score'] as const;
+type AiKind = typeof AI_KINDS[number];
 
 const rings = (g: Geometry | null | undefined): Position[][] =>
   !g ? [] : g.type === 'Polygon' ? [g.coordinates[0]] : g.type === 'MultiPolygon' ? g.coordinates.map((p) => p[0]) : [];
@@ -36,16 +38,24 @@ export default function AlertsMap({ district, theme, officer, onLease, onOpen }:
   const popRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<Cesium.Viewer | null>(null);
   const baseRef = useRef<Cesium.ImageryLayer | null>(null);
+  const aiRef = useRef<Cesium.ImageryLayer | null>(null);
   const [ready, setReady] = useState(false);
+  const [sites, setSites] = useState<string[]>([]);
+  const [aiSite, setAiSite] = useState('');
+  const [aiKind, setAiKind] = useState<AiKind>('m1_mine_probability');
+  const [aiLayers, setAiLayers] = useState<Layer[]>([]);
   const [mapError, setMapError] = useState<string | null>(null);
   const [basemap, setBasemap] = useState<'theme' | 'satellite'>('satellite');
   const [leases, setLeases] = useState<Fc<Polygon | MultiPolygon, LeaseProps> | null>(null);
   const [buffers, setBuffers] = useState<Record<string, Geometry>>({});
+  const [refLeases, setRefLeases] = useState<Fc<Polygon | MultiPolygon, ReferenceLeaseProps> | null>(null);
+  const [osm, setOsm] = useState<(Fc<Polygon | MultiPolygon, OsmMineProps> & { dates: string[] }) | null>(null);
   const [risk, setRisk] = useState<Record<string, LeaseRisk>>({});
   const [audit, setAudit] = useState<AuditResult | null>(null);
   const [cands, setCands] = useState<Feature<Polygon | MultiPolygon, CandidateProps>[]>([]);
   const [legacy, setLegacy] = useState<Fc<Point, AlertProps> | null>(null);
   const [filter, setFilter] = useState<'all' | 'outside' | 'legacy'>('all');
+  const [source, setSource] = useState<Source>('all');
   const [sel, setSel] = useState<string | null>(null);
   const [popup, setPopup] = useState(true);
   const [msg, setMsg] = useState<string | null>(null);
@@ -66,6 +76,8 @@ export default function AlertsMap({ district, theme, officer, onLease, onOpen }:
           .then((fc) => live && setCands((c) => [...c.filter((k) => !fc.features.some((n) => n.properties.candidate_id === k.properties.candidate_id && k.properties.job_id === n.properties.job_id)), ...fc.features]))
           .catch(() => undefined));
       }).catch((e) => live && setError(String(e)));
+    leaseApi.referenceLeases(d).then((fc) => live && setRefLeases(fc)).catch(() => live && setRefLeases(null));
+    leaseApi.osmMines(d).then((fc) => live && setOsm(fc)).catch(() => live && setOsm(null));
     return () => { live = false; };
   }, [district]);
 
@@ -81,7 +93,9 @@ export default function AlertsMap({ district, theme, officer, onLease, onOpen }:
     for (const f of legacy?.features ?? []) out.push({ kind: 'legacy', key: `a:${f.properties.alert_id}`, p: f.properties, at: f.geometry.coordinates });
     return out;
   }, [audit, legacy]);
-  const shown = alerts.filter((a) => filter === 'all' || (filter === 'legacy' ? a.kind === 'legacy' : a.kind === 'change' && a.location === 'outside'));
+  const simOf = (a: MapAlert) => a.kind === 'legacy' ? a.p.simulated !== false : leases?.features.find((f) => f.properties.lease_id === a.lease_id)?.properties.simulated !== false;
+  const shown = alerts.filter((a) => (filter === 'all' || (filter === 'legacy' ? a.kind === 'legacy' : a.kind === 'change' && a.location === 'outside'))
+    && matchesSource(source, simOf(a)));
   const cur = alerts.find((a) => a.key === sel) ?? null;
   selectRef.current = (k: string) => { setSel(k); setPopup(true); setMsg(null); };
 
@@ -128,6 +142,31 @@ export default function AlertsMap({ district, theme, officer, onLease, onOpen }:
     v.scene.requestRender();
   }, [ready, theme, basemap]);
 
+  // AI model maps (M1 mines, M2 new footprint, M3 river sand) for one site, draped on the basemap.
+  useEffect(() => { api.aois().then((fc) => setSites(fc.features.map((f) => f.properties.aoi_id).sort())).catch(() => undefined); }, []);
+  useEffect(() => {
+    let live = true;
+    setAiLayers([]);
+    if (aiSite) api.layers(aiSite).then((l) => live && setAiLayers(l.filter((x) => x.layer_id.includes(':ai:') && x.bounds))).catch((e) => live && setError(String(e)));
+    return () => { live = false; };
+  }, [aiSite]);
+  const aiLayer = aiLayers.filter((l) => l.kind === aiKind).sort((a, b) => (a.acq_date ?? '').localeCompare(b.acq_date ?? '')).at(-1) ?? null;
+  useEffect(() => {
+    const v = viewerRef.current; if (!v || v.isDestroyed()) return;
+    if (aiRef.current) { v.imageryLayers.remove(aiRef.current, true); aiRef.current = null; }
+    if (aiLayer?.bounds) {
+      const layer = Cesium.ImageryLayer.fromProviderAsync(
+        Cesium.SingleTileImageryProvider.fromUrl(fileUrl(aiLayer.url), { rectangle: Cesium.Rectangle.fromDegrees(...aiLayer.bounds) }), {});
+      v.imageryLayers.add(layer); aiRef.current = layer;
+      layer.readyEvent.addEventListener(() => { if (!v.isDestroyed()) v.scene.requestRender(); });
+    }
+    v.scene.requestRender();
+  }, [ready, aiLayer?.layer_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const v = viewerRef.current; const b = aiLayers[0]?.bounds; if (!v || v.isDestroyed() || !b) return;
+    v.camera.flyTo({ destination: Cesium.Rectangle.fromDegrees(...b), duration: 0.8 });
+  }, [ready, aiLayers]);
+
   // Leases by risk (fill strength + dash pattern), audit rings, change patches and earlier alerts.
   useEffect(() => {
     const v = viewerRef.current; if (!v || v.isDestroyed()) return;
@@ -135,7 +174,8 @@ export default function AlertsMap({ district, theme, officer, onLease, onOpen }:
     const crit = cssColor('--destructive', '#C74646'), info = cssColor('--info', '#3978B8');
     const accent = cssColor('--accent', '#F2B62B'), lease = cssColor('--lease-line', '#176B62');
     const ringC = Cesium.Color.fromCssColorString(theme === 'dark' ? '#C9D1CD' : '#3D4A45');
-    for (const f of leases?.features ?? []) {
+    // Real leases are drawn once, as the dotted published outline below.
+    for (const f of (leases?.features ?? []).filter((x) => x.properties.simulated !== false)) {
       const r = risk[f.properties.lease_id]; const lvl = r?.level ?? 'low';
       rings(f.geometry).forEach((ring, i) => v.entities.add({ id: `lease:${f.properties.lease_id}#${i}`,
         polygon: { hierarchy: cart(ring), material: (lvl === 'high' ? crit : lvl === 'medium' ? crit : lease).withAlpha(lvl === 'high' ? 0.22 : 0.1) },
@@ -147,6 +187,35 @@ export default function AlertsMap({ district, theme, officer, onLease, onOpen }:
           fillColor: Cesium.Color.fromCssColorString(theme === 'dark' ? '#F4F4EE' : '#1B1B14'), showBackground: true,
           backgroundColor: Cesium.Color.fromCssColorString(theme === 'dark' ? '#16160F' : '#FFFFFF').withAlpha(0.82), backgroundPadding: new Cesium.Cartesian2(6, 3),
           verticalOrigin: Cesium.VerticalOrigin.BOTTOM, pixelOffset: new Cesium.Cartesian2(0, -4), disableDepthTestDistance: Number.POSITIVE_INFINITY } });
+    }
+    // Real lease outlines (reference only): short dashes in the text colour, labelled with their quality.
+    const realC = Cesium.Color.fromCssColorString(theme === 'dark' ? '#F4F4EE' : '#1B1B14');
+    for (const f of refLeases?.features ?? []) {
+      const p = f.properties;
+      rings(f.geometry).forEach((ring, i) => v.entities.add({ id: `real:${p.lease_id}#${i}`,
+        polyline: { positions: cart(ring), width: 2, material: new Cesium.PolylineDashMaterialProperty({ color: realC, dashLength: 6, gapColor: Cesium.Color.TRANSPARENT }) } }));
+      const c = boundsOf([f.geometry], 0);
+      if (c) v.entities.add({ id: `real-label:${p.lease_id}`, position: Cesium.Cartesian3.fromDegrees(c[0], c[3]),
+        label: { text: `${p.lessee ?? p.lease_id} · ${t(`quality_${p.boundary_quality}`)}`, font: '600 11px system-ui, sans-serif',
+          fillColor: realC, showBackground: true,
+          backgroundColor: Cesium.Color.fromCssColorString(theme === 'dark' ? '#16160F' : '#FFFFFF').withAlpha(0.82), backgroundPadding: new Cesium.Cartesian2(6, 3),
+          horizontalOrigin: Cesium.HorizontalOrigin.LEFT, verticalOrigin: Cesium.VerticalOrigin.TOP, pixelOffset: new Cesium.Cartesian2(6, 6),
+          disableDepthTestDistance: Number.POSITIVE_INFINITY } });
+    }
+    // OpenStreetMap mine footprints (real, volunteer-mapped, not leases): thin dotted slate line, named.
+    const osmC = Cesium.Color.fromCssColorString(theme === 'dark' ? '#9FB3C8' : '#3E5A73');
+    for (const f of osm?.features ?? []) {
+      const p = f.properties;
+      rings(f.geometry).forEach((ring, i) => v.entities.add({ id: `osm:${p.osm_id}#${i}`,
+        polyline: { positions: cart(ring), width: p.reshaped_since ? 2.5 : 1.5,
+          material: new Cesium.PolylineDashMaterialProperty({ color: osmC, dashLength: 3, gapColor: Cesium.Color.TRANSPARENT }) } }));
+      const c = boundsOf([f.geometry], 0);
+      if (c && (p.name || p.reshaped_since)) v.entities.add({ id: `osm-label:${p.osm_id}`, position: Cesium.Cartesian3.fromDegrees(c[0], c[1]),
+        label: { text: `OSM · ${p.name ?? t('osm_unnamed')}${p.reshaped_since ? ` · ${t('osm_reshaped').replace('{date}', p.reshaped_since)}` : ''}`,
+          font: '500 10px system-ui, sans-serif', fillColor: osmC, showBackground: true,
+          backgroundColor: Cesium.Color.fromCssColorString(theme === 'dark' ? '#16160F' : '#FFFFFF').withAlpha(0.78), backgroundPadding: new Cesium.Cartesian2(5, 2),
+          horizontalOrigin: Cesium.HorizontalOrigin.LEFT, verticalOrigin: Cesium.VerticalOrigin.BOTTOM, pixelOffset: new Cesium.Cartesian2(4, -4),
+          disableDepthTestDistance: Number.POSITIVE_INFINITY } });
     }
     for (const [id, g] of Object.entries(buffers)) rings(g).forEach((ring, i) => v.entities.add({ id: `ring:${id}#${i}`,
       polyline: { positions: cart(ring), width: 1.5, material: new Cesium.PolylineDashMaterialProperty({ color: ringC, dashLength: 10 }) } }));
@@ -169,16 +238,17 @@ export default function AlertsMap({ district, theme, officer, onLease, onOpen }:
       }
     }
     v.scene.requestRender();
-  }, [ready, leases, risk, buffers, cands, shown, alerts, sel, theme]);
+  }, [ready, leases, refLeases, osm, risk, buffers, cands, shown, alerts, sel, theme, t]);
 
   // Frame the district once its leases (or, for All, the alerts) are known.
   useEffect(() => {
     const v = viewerRef.current; if (!v || v.isDestroyed() || !leases) return;
+    const real = district ? (refLeases?.features ?? []).map((f) => f.geometry) : [];
     const pts: Geometry[] = district || !legacy?.features.length
-      ? leases.features.map((f) => f.geometry) : [...leases.features.map((f) => f.geometry), ...legacy.features.map((f) => f.geometry)];
+      ? [...leases.features.map((f) => f.geometry), ...real] : [...leases.features.map((f) => f.geometry), ...legacy.features.map((f) => f.geometry)];
     const b = boundsOf(pts, 0.15);
     if (b) v.camera.flyTo({ destination: Cesium.Rectangle.fromDegrees(...b), duration: 0.8 });
-  }, [ready, leases, legacy, district]);
+  }, [ready, leases, legacy, refLeases, district]);
 
   useEffect(() => {
     const v = viewerRef.current; if (!v || v.isDestroyed() || !cur) return;
@@ -205,6 +275,7 @@ export default function AlertsMap({ district, theme, officer, onLease, onOpen }:
           {(['all', 'outside', 'legacy'] as const).map((k) => <button key={k} type="button" role="tab" aria-selected={filter === k}
             className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>{t(`alerts_f_${k}` as never)}</button>)}
         </div>
+        <SourceFilter value={source} onChange={setSource} />
       </div>
     </header>
     {error && <div className="error" role="alert">{error}</div>}
@@ -239,12 +310,24 @@ export default function AlertsMap({ district, theme, officer, onLease, onOpen }:
             <button type="button" className={basemap === 'satellite' ? 'on' : ''} aria-pressed={basemap === 'satellite'} onClick={() => setBasemap('satellite')}>{t('basemap_satellite')}</button>
             <button type="button" className={basemap === 'theme' ? 'on' : ''} aria-pressed={basemap === 'theme'} onClick={() => setBasemap('theme')}>{t('basemap_theme')}</button>
           </div>
+          <div className="ai-layer-tools">
+            <select className="dialog-select" aria-label={t('ai_site')} value={aiSite} onChange={(e) => setAiSite(e.target.value)}>
+              <option value="">{t('ai_layers_off')}</option>
+              {sites.map((s) => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}
+            </select>
+            {aiSite && <select className="dialog-select" aria-label={t('ai_layer')} value={aiKind} onChange={(e) => setAiKind(e.target.value as AiKind)}>
+              {AI_KINDS.map((k) => <option key={k} value={k}>{t(`ai_${k}`)}</option>)}
+            </select>}
+            {aiSite && <small role="status">{aiLayer ? `${aiLayer.acq_date} · ${t('ai_screening_note')}` : t('ai_no_layer')}</small>}
+          </div>
         </div>
         <div className="twin-legend geo-legend" aria-label={t('map_legend')}>
           <span><i className="lg-risk high" />{t('risk_high')}</span>
           <span><i className="lg-risk medium" />{t('risk_medium')}</span>
           <span><i className="lg-lease" />{t('lease_boundary')} <SimTag /></span>
           <span><i className="lg-ring" />{t('audit_ring')}</span>
+          {!!refLeases?.features.length && <span title={t('real_lease_hint')}><i className="lg-real" />{t('real_lease_outline')}</span>}
+          {!!osm?.features.length && <span title={t('osm_mine_hint')}><i className="lg-osm" />{t('osm_mine_outline').replace('{date}', osm.features[0].properties.as_of)}</span>}
           <span><i className="lg-out" />{t('change_outside')}</span>
           <span><i className="lg-in" />{t('change_inside')}</span>
           <span><i className="lg-dot" />{t('earlier_alert')}</span>
@@ -286,11 +369,11 @@ export default function AlertsMap({ district, theme, officer, onLease, onOpen }:
           <div>
             <div className="section-label">{t('permit_check')}</div>
             {(() => { const l = leases?.features.find((f) => f.properties.lease_id === cur.lease_id)?.properties; if (!l) return null;
-              const expired = cur.after && l.valid_to < cur.after;
+              const expired = cur.after && l.valid_to && l.valid_to < cur.after;
               return <ul className="check-list">
-                <li>{expired ? <Clock3 size={13} className="bad" /> : <CircleDot size={13} />}{t('lease_valid')} {l.valid_from} → {l.valid_to}{expired ? ` · ${t('flag_activity_after_lease_expiry')}` : ''}</li>
+                <li>{expired ? <Clock3 size={13} className="bad" /> : <CircleDot size={13} />}{validity(l.valid_from, l.valid_to, t('lease_valid'), t('validity_unknown'))}{expired ? ` · ${t('flag_activity_after_lease_expiry')}` : ''}</li>
                 <li>{cur.location === 'outside' ? <AlertTriangle size={13} className="bad" /> : <CircleDot size={13} />}{t(cur.location === 'outside' ? 'outside_permitted_area' : 'inside_permitted_area')}</li>
-                <li><CircleDot size={13} />{l.lessee} · {l.mineral} <SimTag /></li>
+                <li><CircleDot size={13} />{l.lessee} · {l.mineral} <LeaseTag simulated={l.simulated} quality={l.boundary_quality} /></li>
               </ul>; })()}
           </div>
           <div>

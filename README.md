@@ -83,3 +83,9 @@ python tools/dem_to_mesh.py --before before.tif --after after.tif --out change.j
 ```
 
 The FastAPI endpoints are `POST /terrain/mesh` (one DEM) and `POST /terrain/analyze` (before/after pair). The frontend uses `/api/terrain/analyze`. The output GLB from the workspace is a visualization derivative; the source GeoTIFF remains the analytical input. No LAS/LAZ tools are included.
+
+## AI models
+
+Training, model files (`.pt`, `.onnx`), scores and limits: [`ai/README.md`](ai/README.md). The conda environment is
+`conda env create -f ai/environment.yml`. If the data pack sits one level down (`data/Data`), set `DATA_DIR=./data/Data` in
+`.env`. Host ports can be changed there too (`DB_PORT`, `API_PORT`, `WEB_PORT`, `RABBITMQ_MANAGEMENT_PORT`).

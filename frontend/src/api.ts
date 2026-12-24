@@ -62,17 +62,33 @@ export const api = {
 
 // ---- Major-mineral leases, lease audit and change review (DATA_CONTRACT sections 8-10)
 export interface LeaseProps {
-  lease_id: string; aoi_id: string; district: string; mineral: string; lessee: string; valid_from: string; valid_to: string;
-  area_ha: number; planted_scenario: string; audit_buffer_m: number; simulated: boolean;
-  approved_annual_quota_t?: number;
+  lease_id: string; aoi_id: string; district: string; mineral: string; lessee: string;
+  /** null for a real lease whose documents give no validity */
+  valid_from: string | null; valid_to: string | null;
+  area_ha: number; planted_scenario: string | null; audit_buffer_m: number; simulated: boolean;
+  approved_annual_quota_t?: number | null;
+  /** real leases only (simulated=false) */
+  boundary_quality?: 'surveyed' | 'digitised' | 'published_extent' | null; area_ha_stated?: number | null;
+  source?: string | null; source_url?: string | null;
+}
+/** REAL lease outline from a published document or a DGM export (reference only, not in the workflow). */
+export interface OsmMineProps {
+  osm_id: string; kind: string; name: string | null; operator: string | null; resource: string | null;
+  as_of: string; aoi_id: string; reshaped_since: string | null;
+}
+
+export interface ReferenceLeaseProps {
+  lease_id: string; aoi_id: string | null; district: string | null; mineral: string; lessee: string | null;
+  valid_from: string | null; valid_to: string | null; area_ha_stated: number | null; area_ha_drawn: number | null;
+  boundary_quality: 'surveyed' | 'digitised' | 'published_extent'; source: string; source_url: string | null; note: string | null;
 }
 export interface AuditCandidate {
   candidate_id: string; inside_m2: number; outside_m2: number; change_score: number | null; review_status: string;
   centroid: Point;
 }
 export interface AuditRow {
-  lease_id: string; aoi_id: string; district: string; mineral: string; lessee: string; valid_from: string; valid_to: string;
-  planted_scenario: string; simulated: boolean; buffer_m: number; lease_area_ha: number; job_id: string | null;
+  lease_id: string; aoi_id: string; district: string; mineral: string; lessee: string; valid_from: string | null; valid_to: string | null;
+  planted_scenario: string | null; simulated: boolean; boundary_quality?: string | null; buffer_m: number; lease_area_ha: number; job_id: string | null;
   before_date: string | null; after_date: string | null; inside_change_m2: number; outside_change_m2: number;
   candidates: AuditCandidate[]; rank: number; flags: string[];
 }
@@ -145,6 +161,8 @@ export interface Reconciliation {
 
 export const leaseApi = {
   leases: (f: { district?: string; aoi?: string } = {}) => get<FeatureCollection<Polygon | MultiPolygon, LeaseProps>>('/leases', f),
+  osmMines: (district?: string) => get<FeatureCollection<Polygon | MultiPolygon, OsmMineProps> & { dates: string[] }>('/osm-mines', { district }),
+  referenceLeases: (district?: string) => get<FeatureCollection<Polygon | MultiPolygon, ReferenceLeaseProps>>('/reference-leases', { district }),
   lease: (id: string) => get<LeaseDetail>(`/leases/${encodeURIComponent(id)}`),
   audit: (district?: string) => get<AuditResult>('/lease-audit', { district }),
   candidates: (id: string) => get<FeatureCollection<Polygon | MultiPolygon, CandidateProps>>(`/lease-audit/${encodeURIComponent(id)}/candidates`),
@@ -220,6 +238,8 @@ export const caseApi = {
   draft: (id: string, body: { officer: string; kind: 'show_cause_notice' | 'halt_order' }) =>
     send<CaseDoc[]>('POST', `/cases/${encodeURIComponent(id)}/documents`, body),
   docText: (url: string) => getText(url),
+  editDoc: (id: string, docId: string, officer: string, text: string) =>
+    send<CaseDetail>('POST', `/cases/${encodeURIComponent(id)}/documents/${docId}/edit`, { officer, text }),
   approveDoc: (id: string, docId: string, officer: string) =>
     send<unknown>('POST', `/cases/${encodeURIComponent(id)}/documents/${docId}/approve`, { officer }),
   evidenceUrl: (id: string, factId: string) => `${BASE}/cases/${encodeURIComponent(id)}/facts/${factId}/evidence`,
@@ -249,4 +269,87 @@ export const envApi = {
   environment: (id: string) => get<LeaseEnvironment>(`/leases/${encodeURIComponent(id)}/environment`),
   setCondition: (id: string, conditionId: string, body: { officer: string; status: EcStatus; note?: string }) =>
     send<EcCondition>('PUT', `/leases/${encodeURIComponent(id)}/ec-checklist/${conditionId}`, body),
+};
+
+// ---- Step-by-step flow per lease alert (DATA_CONTRACT section 16)
+export type AlertStage = 'officer_review' | 'field_check' | 'awaiting_collector' | 'order_issued' | 'closed';
+export type OfficerStep = 'alert' | 'boundary' | 'ground' | 'volume' | 'records' | 'environment' | 'decide';
+export interface AlertReason {
+  flags: string[]; outside_change_m2: number; inside_change_m2: number; change_job_id: string | null; simulated: boolean;
+  risk_score?: number; risk_level?: string; halt_basis?: string[]; source?: string; site_id?: string; vehicles?: number;
+}
+export interface LeaseAlertSummary {
+  alert_id: string; lease_id: string; district: string | null; stage: AlertStage; reason: AlertReason;
+  field_request: string | null; outcome: 'no_issue' | 'order_issued' | null; closed_note: string | null;
+  collector_reviewed: boolean; case_id: string | null; created_at: string; updated_at: string; has_field_report: boolean;
+  lessee: string | null; mineral: string | null; simulated: boolean; boundary_quality: string | null;
+  returned_note: ReturnedNote | null;
+}
+export interface ReturnedNote { note: string; by: string; from: 'collector_return' | 'collector_reopen' }
+export interface AlertSummaryLine {
+  district: string | null; open_alerts: number; by_stage: Record<string, number>; royalty_at_risk_inr: number;
+  royalty_at_risk_unc_inr_1sigma: number; placeholder_rate: boolean; halts_approved_this_month: number;
+}
+export interface FieldReport {
+  digging_seen: boolean; machines_present: boolean; vehicles_loading: boolean; pillars_found: boolean;
+  illegal_activity_seen: boolean; note: string | null; by: string; photos: unknown[];
+}
+export interface LeaseAlert extends Omit<LeaseAlertSummary, 'has_field_report'> {
+  steps: Partial<Record<OfficerStep, { answer: string | null; note: string | null; by: string }>>;
+  field_report: FieldReport | null; field_photos: FieldPhoto[]; rec_id: string | null; owner_role: 'officer' | 'squad' | 'collector' | null;
+  valid_from: string | null; valid_to: string | null; has_before_after?: boolean;
+  history: { at: string; actor: string; action: string; detail: Record<string, unknown> }[];
+}
+export interface FieldPhoto {
+  photo_id: string; media_type: string; sha256: string; size_bytes: number; filename: string;
+  lat: number | null; lon: number | null; taken_by: string; uploaded_at: string;
+}
+export interface AlertActionBody { action: string; actor?: string; note?: string; data?: Record<string, unknown> }
+export const alertApi = {
+  scan: (district?: string) =>
+    send<{ created: unknown[]; already_open: string[] }>('POST', `/lease-alerts/scan${district ? `?district=${encodeURIComponent(district)}` : ''}`, {}),
+  list: (stage?: AlertStage, district?: string, outcome?: 'no_issue' | 'order_issued') =>
+    get<LeaseAlertSummary[]>('/lease-alerts', { stage, district, outcome }),
+  get: (id: string) => get<LeaseAlert>(`/lease-alerts/${encodeURIComponent(id)}`),
+  summary: (district?: string) => get<AlertSummaryLine>('/lease-alerts/summary', { district }),
+  act: (id: string, body: AlertActionBody) => send<LeaseAlert>('POST', `/lease-alerts/${encodeURIComponent(id)}/actions`, body),
+  photoUrl: (id: string, photoId: string) => `${BASE}/lease-alerts/${encodeURIComponent(id)}/photos/${encodeURIComponent(photoId)}`,
+  addPhoto: async (id: string, file: File, takenBy: string, pos: { lat: number; lon: number } | null) => {
+    const form = new FormData();
+    form.set('photo', file);
+    form.set('taken_by', takenBy);
+    if (pos) { form.set('lat', String(pos.lat)); form.set('lon', String(pos.lon)); }
+    const res = await fetch(`${BASE}/lease-alerts/${encodeURIComponent(id)}/photos`, { method: 'POST', body: form });
+    if (!res.ok) {
+      let detail = `${res.status} ${res.statusText}`;
+      try { const j = await res.json(); if (j?.detail) detail = String(j.detail); } catch { /* not JSON */ }
+      throw new Error(detail);
+    }
+    return res.json() as Promise<FieldPhoto>;
+  },
+};
+
+// ---- Before/after evidence sites (photo, infrared, ground type, dug outlines); most "after" images are SIMULATED
+export interface BeforeAfterImage { photo: string; url: string | null; date: string | null; simulated: boolean; sensor?: string }
+export interface BeforeAfterSite {
+  id: string; kind: 'mine' | 'sand'; name: string; mineral: string; district: string; state: string;
+  bounds: [number, number, number, number]; before: BeforeAfterImage; after: BeforeAfterImage;
+  source: string; bands: number; pixel_m: number; showcase: boolean; simulated?: boolean; lease_id: string | null;
+  method?: string;
+  liss?: { sensor: string; before: BeforeAfterImage; after: BeforeAfterImage };
+  lease: { id: string; demo: boolean; geometry: Polygon | MultiPolygon; operator?: string; quality?: string };
+  digging: { geometry: Polygon | MultiPolygon; area_ha: number; outside_ha: number }[];
+  vehicles: { type: string; score: number; geometry: Polygon | MultiPolygon }[];
+  emit?: { sensor: string; credit: string; method: string; pixel_m: number; newly_exposed_ha: number;
+    newly_exposed_by_kind_ha: Record<string, number>;
+    before: { date: string; url: string | null; minerals_url: string | null };
+    after: { date: string; url: string | null; minerals_url: string | null };
+    classes: { key: string; label: string; color: string }[];
+    area_ha: { before: Record<string, number>; after: Record<string, number> } };
+  hyper?: { kinds: string[]; colours: string[]; infrared: { before: string | null; after: string | null };
+    ground: { before: string | null; after: string | null } };
+}
+export const beforeAfterApi = {
+  forLease: (leaseId: string) => get<BeforeAfterSite>(`/leases/${encodeURIComponent(leaseId)}/before-after`),
+  fileUrl: (url: string | null) => (url ? `${BASE}${url}` : null),
 };

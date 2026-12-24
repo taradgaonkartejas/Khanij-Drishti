@@ -15,6 +15,7 @@ const HaltQueue = lazy(() => import('./components/HaltQueue'));
 const Cases = lazy(() => import('./components/Cases'));
 const LeaseTwin = lazy(() => import('./components/LeaseTwin'));
 const Environment = lazy(() => import('./components/Environment'));
+const AlertFlow = lazy(() => import('./components/AlertFlow'));
 const OFFICER = 'DMO (demo officer)';
 type Theme = 'light' | 'dark';
 
@@ -27,6 +28,7 @@ export default function App() {
   const [leaseId, setLeaseId] = useState<string | null>(null);
   const [caseId, setCaseId] = useState<string | null>(null);
   const [theme, setTheme] = useState<Theme>(() => localStorage.getItem('kd-theme') === 'dark' ? 'dark' : 'light');
+  const [guided, setGuided] = useState(() => localStorage.getItem('kd-guided') !== 'false');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('kd-sidebar-collapsed-v3') !== 'false');
 
   useEffect(() => {
@@ -34,10 +36,13 @@ export default function App() {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
   useEffect(() => { localStorage.setItem('kd-district', district); }, [district]);
+  useEffect(() => { localStorage.setItem('kd-guided', String(guided)); }, [guided]);
+  // The before/after showcase sites live only in the guided inboxes.
+  useEffect(() => { if (!guided && district === 'Showcase') setDistrict(''); }, [guided, district]);
   useEffect(() => { localStorage.setItem('kd-sidebar-collapsed-v3', String(sidebarCollapsed)); }, [sidebarCollapsed]);
 
   return (
-    <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`} data-theme={theme}>
+    <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''} ${guided ? 'guided' : ''}`} data-theme={theme}>
       <a className="skip-link" href="#main-content">Skip to workspace</a>
       <aside className="app-sidebar" aria-label="Application navigation">
         <div className="sidebar-brand-row">
@@ -105,10 +110,12 @@ export default function App() {
       <div className="app-main">
         <TopBar role={role} onRole={setRole} view={view} theme={theme}
           onTheme={() => setTheme((current) => current === 'light' ? 'dark' : 'light')}
-          search={search} onSearch={setSearch} district={district} onDistrict={setDistrict} />
-        <div className={`app-content ${view === 'terrain' ? 'terrain-content' : 'screen-content'}`} id="main-content" tabIndex={-1}>
-          <WorkflowStepper view={view} />
+          search={search} onSearch={setSearch} district={district} onDistrict={setDistrict} guided={guided} onGuided={setGuided} />
+        <div className={`app-content ${!guided && view === 'terrain' ? 'terrain-content' : 'screen-content'}`} id="main-content" tabIndex={-1}>
+          {!guided && <WorkflowStepper view={view} />}
           <Suspense fallback={<div className="terrain-loading">{t('loading_workspace')}</div>}>
+            {guided && <AlertFlow role={role} district={district} theme={theme} officer={OFFICER} />}
+            {!guided && <>
             {view === 'terrain' && <TerrainWorkbench theme={theme} leaseId={leaseId} officer={OFFICER} onLease={setLeaseId} onOpen={setView} />}
             {view === 'operations' && <AlertsMap district={district} theme={theme} officer={OFFICER} onLease={setLeaseId} onOpen={setView} />}
             {view === 'audit' && <LeaseAudit district={district} officer={OFFICER} selected={leaseId} onSelect={setLeaseId}
@@ -122,6 +129,7 @@ export default function App() {
             {view === 'cases' && <Cases district={district} officer={OFFICER} caseId={caseId} onCase={setCaseId} />}
             {view === 'recon' && <Reconciliation district={district} leaseId={leaseId} onLease={setLeaseId} />}
             {view === 'change' && <ChangeReview district={district} officer={OFFICER} leaseId={leaseId} onLease={setLeaseId} theme={theme} />}
+            </>}
           </Suspense>
         </div>
       </div>

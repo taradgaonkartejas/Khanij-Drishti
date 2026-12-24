@@ -13,6 +13,7 @@ import '@fontsource/noto-sans-devanagari/devanagari-700.css';
 import './styles.css';
 import './screens.css';
 import './glass.css';
+import './flow.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

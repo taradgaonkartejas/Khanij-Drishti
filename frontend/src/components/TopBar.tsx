@@ -1,14 +1,14 @@
 import { useEffect, useRef } from 'react';
-import { Bell, ChevronDown, Moon, Search, Sun } from 'lucide-react';
+import { Bell, ChevronDown, Inbox, LayoutGrid, Moon, Search, Sun } from 'lucide-react';
 import { useI18n, type Lang } from '../i18n';
 
 export type Role = 'officer' | 'collector' | 'squad';
 export type AppView = 'iccc' | 'terrain' | 'operations' | 'audit' | 'change' | 'recon' | 'halts' | 'cases' | 'twin' | 'environment' | 'system';
-export const DISTRICTS = ['Chandrapur', 'Gadchiroli', 'Nagpur'] as const;
+export const DISTRICTS = ['Chandrapur', 'Gadchiroli', 'Nagpur', 'Dhanbad', 'Udaipur'] as const;
 const VIEW_LABEL = { operations: 'nav_alerts_map', terrain: 'nav_measure_volume', system: 'nav_system', audit: 'nav_lease_audit', change: 'nav_change_review', recon: 'nav_reconciliation', iccc: 'nav_iccc', halts: 'nav_halts', cases: 'nav_cases', twin: 'nav_twin', environment: 'nav_environment' } as const;
 
-export function TopBar({ role, onRole, view, theme, onTheme, search, onSearch, district, onDistrict }: {
-  role: Role; onRole: (r: Role) => void; view: AppView;
+export function TopBar({ role, onRole, view, theme, onTheme, search, onSearch, district, onDistrict, guided, onGuided }: {
+  role: Role; onRole: (r: Role) => void; view: AppView; guided: boolean; onGuided: (g: boolean) => void;
   theme: 'light' | 'dark'; onTheme: () => void; search: string; onSearch: (q: string) => void;
   district: string; onDistrict: (d: string) => void;
 }) {
@@ -32,7 +32,7 @@ export function TopBar({ role, onRole, view, theme, onTheme, search, onSearch, d
       <div className="command-context">
         <span className="context-crumb">{t('maharashtra')}</span><ChevronDown size={14} aria-hidden="true" />
         <span className="context-divider" />
-        <strong>{t(VIEW_LABEL[view])}</strong>
+        <strong>{guided ? t('nav_flow') : t(VIEW_LABEL[view])}</strong>
       </div>
       <label className="global-search">
         <Search size={16} aria-hidden="true" />
@@ -41,6 +41,10 @@ export function TopBar({ role, onRole, view, theme, onTheme, search, onSearch, d
         <kbd>Ctrl K</kbd>
       </label>
       <div className="command-actions">
+        <button type="button" className="mode-toggle" aria-pressed={!guided} onClick={() => onGuided(!guided)}
+          title={guided ? t('all_tools') : t('guided_mode')}>
+          {guided ? <LayoutGrid size={15} /> : <Inbox size={15} />}<span>{guided ? t('all_tools') : t('guided_mode')}</span>
+        </button>
         <label className="role-preview district-select"><span>{t('district_select')}</span>
           <select value={district} onChange={(e) => onDistrict(e.target.value)} aria-label={t('district_select')}>
             <option value="">{t('all_districts')}</option>

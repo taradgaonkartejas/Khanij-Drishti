@@ -96,32 +96,32 @@ Dates are set once the DGM Nagpur demo date is agreed. Each block ends at a 19:0
 **Owns:** change detection, lease-boundary audit logic, environmental change, models M1–M6, synthetic weighbridge/MCDR with planted cases, metrics sheet. Train on Colab/Kaggle only (no GPU on the team PC).
 
 ### Block A — Phase 5
-- [ ] Download/prepare Gadchiroli (Surjagarh) and Nagpur Sentinel-2 AOIs with the existing scripts.
-- [ ] Cloud/shadow mask from SCL (valid classes 2, 4, 5, 6, 7, 11), common grid, baseline dBSI/dNDVI change mask (M2).
-- [ ] Positive fixture: Korba January 2024 vs December 2025.
-- [ ] Lease-boundary audit logic: change × lease polygon × buffer; publish polygons in the data-contract format.
-- [ ] Small labelled test set; report precision, recall and false positives only on it.
+- [x] Download/prepare Gadchiroli (Surjagarh) and Nagpur Sentinel-2 AOIs with the existing scripts. *Done: `ai/fetch_sites.py`. The Gadchiroli centre was moved 7.8 km south; the first box missed the mine.*
+- [x] Cloud/shadow mask from SCL (valid classes 2, 4, 5, 6, 7, 11), common grid, baseline dBSI/dNDVI change mask (M2).
+- [x] Positive fixture: Korba January 2024 vs December 2025. *Run, but Korba shows almost no new ground between these dates. Use Surjagarh (61 ha new) as the positive case and lease MH-GAD-ML-203 as the no-change case.*
+- [x] Lease-boundary audit logic: change × lease polygon × buffer; publish polygons in the data-contract format. *All 9 leases now have a run.*
+- [x] Small labelled test set; report precision, recall and false positives only on it. *216 points, `ai/change_test.py`, [`metrics-sheet.md`](metrics-sheet.md). Labelled by the AI assistant; a person should re-label a sample.*
 
 ### Block B — Phase 6
-- [ ] Generate synthetic weighbridge tickets and MCDR monthly returns consistent with the existing e-TP records.
-- [ ] Plant labelled under-declaration, transit-fraud and over-quota cases.
-- [ ] M6 e-TP anomaly flags: night trips, rapid repeats, over-permit.
-- [ ] Confirm the planted cases are caught; update the metrics sheet.
+- [x] Generate synthetic weighbridge tickets and MCDR monthly returns consistent with the existing e-TP records. *`ai/make_dispatch.py`, 1.2 million trips.*
+- [x] Plant labelled under-declaration, transit-fraud and over-quota cases.
+- [x] M6 e-TP anomaly flags: night trips, rapid repeats, over-permit.
+- [x] Confirm the planted cases are caught; update the metrics sheet.
 
 ### Block C — Phase 7
-- [ ] Risk-score factor weights, with a short note on how each factor is computed.
-- [ ] Pit/stockpile volume time series per demo lease (Phase 4 tools).
-- [ ] Prepare 2–3 demo leases end to end (Chandrapur, Gadchiroli, Nagpur); sanity-check every number in the demo story.
+- [x] Risk-score factor weights, with a short note on how each factor is computed. *[`risk-score-note.md`](risk-score-note.md).*
+- [x] Pit/stockpile volume time series per demo lease (Phase 4 tools). *`ai/make_surveys.py`: 101, 202 and 303, from SIMULATED surveys. Pits only, no stockpiles.*
+- [x] Prepare 2–3 demo leases end to end (Chandrapur, Gadchiroli, Nagpur); sanity-check every number in the demo story. *Done. The Chandrapur outlines were moved onto the real coal pits; before, they lay on a new road, the city and farmland.*
 
 ### Block D — Phases 8–9
-- [ ] Lease buffer rings; NDVI/NDWI/BSI change and new-bare-ground flags from clear scenes.
-- [ ] ESA WorldCover and JRC surface-water context; hectares of vegetation/forest loss and water change per lease.
+- [x] Lease buffer rings; NDVI/NDWI/BSI change and new-bare-ground flags from clear scenes.
+- [x] ESA WorldCover and JRC surface-water context; hectares of vegetation/forest loss and water change per lease. *`ai/env_change.py`; water change uses the images (NDWI), not JRC.*
 - [ ] Only if time allows: Sentinel-1 GRD preprocessing profile and SAR change baseline. Otherwise keep the precomputed layers.
 
 ### Block E — Phase 10 demo subset
-- [ ] Final metrics sheet and model cards with honest limits.
+- [x] Final metrics sheet and model cards with honest limits. *[`metrics-sheet.md`](metrics-sheet.md), [`../ai/MODEL_CARDS.md`](../ai/MODEL_CARDS.md).*
 - [ ] Present the satellite-change step in both demos.
-- [ ] Data source and licence notes for the pack.
+- [x] Data source and licence notes for the pack. *[`data-and-licences.md`](data-and-licences.md); some terms still need checking.*
 
 ---
 

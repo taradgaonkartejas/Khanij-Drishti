@@ -1,0 +1,24 @@
+--extra-index-url https://download.pytorch.org/whl/cu126
+torch==2.7.1+cu126
+torchvision==0.22.1+cu126
+segmentation-models-pytorch
+timm
+huggingface_hub
+ultralytics
+pandas
+pyarrow
+scipy
+scikit-learn
+scikit-image
+geopandas
+shapely
+pillow
+opencv-python-headless
+matplotlib
+tqdm
+onnx
+pytest
+httpx
+pystac-client
+planetary-computer
+-r ../api/requirements.txt

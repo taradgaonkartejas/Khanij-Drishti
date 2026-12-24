@@ -76,7 +76,9 @@ export default function LeaseTwin({ district, leaseId, onLease, theme, onOpen }:
   const [exaggeration, setExaggeration] = useState(3);
 
   useEffect(() => {
-    leaseApi.leases({ district: district || undefined }).then((fc) => {
+    leaseApi.leases({ district: district || undefined }).then((all) => {
+      // Real leases have no connected dispatch records, so only simulated leases are reconciled.
+      const fc = { ...all, features: all.features.filter((f) => f.properties.simulated) };
       setLeases(fc);
       if (!leaseId || !fc.features.some((f) => f.properties.lease_id === leaseId)) {
         if (fc.features[0]) onLease(fc.features[0].properties.lease_id);

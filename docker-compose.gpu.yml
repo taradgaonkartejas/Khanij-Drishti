@@ -1,0 +1,11 @@
+# Adds the NVIDIA GPU to the worker, which runs the AI change detector. Enable it with COMPOSE_FILE in .env.
+services:
+  worker:
+    build:
+      context: ./api
+      args: { GPU: "1" }
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - { driver: nvidia, count: 1, capabilities: [gpu] }

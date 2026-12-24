@@ -1,8 +1,9 @@
 """Areas of Interest (centre +/- 0.06 deg).
 
 The first 11 mirror scripts/aoi_config.py in the data pack. The two DGM Nagpur demo AOIs at the end
-(Gadchiroli iron ore, Nagpur manganese) were added in Phase 5; their centres are approximate and their
-Sentinel-2 scenes still have to be downloaded with the data-pack scripts using the same AOI ids.
+(Gadchiroli iron ore, Nagpur manganese) were added in Phase 5. Centres checked against mapped mines on
+22 December 2026: Gadchiroli was moved 7.8 km south, because the first box missed the Surjagarh mine
+(OpenStreetMap: 80.368 E, 19.628 N). ai/fetch_sites.py downloads their scenes.
 """
 
 AOIS = {
@@ -17,9 +18,11 @@ AOIS = {
     "GA_Bicholim_iron":           dict(state="Goa", district="North Goa", commodity="iron ore", center=(74.000, 15.600)),
     "MP_Chambal_Morena_sand":     dict(state="Madhya Pradesh / Rajasthan", district="Morena / Dholpur", commodity="river sand (Chambal)", center=(77.900, 26.680)),
     "BR_Son_Koilwar_sand":        dict(state="Bihar", district="Bhojpur / Patna", commodity="river sand (Son)", center=(84.800, 25.560)),
-    # DGM Nagpur district demo (Phase 5). Approximate centres: verify against imagery before analysis.
-    "MH_Surjagarh_Gadchiroli_iron": dict(state="Maharashtra", district="Gadchiroli", commodity="iron ore", center=(80.370, 19.700)),
+    # DGM Nagpur district demo (Phase 5).
+    "MH_Surjagarh_Gadchiroli_iron": dict(state="Maharashtra", district="Gadchiroli", commodity="iron ore", center=(80.370, 19.630)),
     "MH_Nagpur_manganese":        dict(state="Maharashtra", district="Nagpur", commodity="manganese ore", center=(79.270, 21.410)),
+    # Hyperspectral reference belt (23 Dec 2026): Hindustan Zinc's Zawar mines, flown by AVIRIS-NG on 2 Feb 2016.
+    "RJ_Zawar_zinc":              dict(state="Rajasthan", district="Udaipur", commodity="zinc-lead ore", center=(73.715, 24.355)),
 }
 HALF = 0.06
 

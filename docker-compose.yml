@@ -12,7 +12,7 @@ services:
       POSTGRES_DB: khanij
       POSTGRES_USER: khanij
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-khanij}
-    ports: ["5432:5432"]
+    ports: ["${DB_PORT:-5432}:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       # Force TCP readiness: the Postgres entrypoint starts a temporary Unix-socket-only server while initializing.
@@ -66,6 +66,8 @@ services:
     environment:
       DATABASE_URL: postgresql://khanij:${POSTGRES_PASSWORD:-khanij}@db:5432/khanij
       DATA_DIR: /data
+      DEMO_DISTRICTS: ${DEMO_DISTRICTS:-Chandrapur,Gadchiroli,Nagpur}   # "all" loads every district
+      REAL_LEASE_DISTRICTS: ${REAL_LEASE_DISTRICTS:-Chandrapur,Nagpur}   # real mine outlines replace simulated leases here
       MINIO_ENDPOINT: minio:9000
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-kd_minio_admin}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-change-this-local-dev-secret}
@@ -77,8 +79,9 @@ services:
     volumes:
       - ${DATA_DIR:-./data}:/data:ro   # filled by scripts/sync_data.ps1 (or .sh)
       - ./api/app:/srv/app             # live code reload while developing
+      - ./models:/models:ro            # trained AI models (ai/README.md)
     command: sh -c "python -m app.load --if-empty && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
-    ports: ["8000:8000"]
+    ports: ["${API_PORT:-8000}:8000"]
     depends_on:
       db: { condition: service_healthy }
       minio: { condition: service_started }
@@ -94,6 +97,8 @@ services:
     build: ./api
     environment:
       DATA_DIR: /data
+      DEMO_DISTRICTS: ${DEMO_DISTRICTS:-Chandrapur,Gadchiroli,Nagpur}   # "all" loads every district
+      REAL_LEASE_DISTRICTS: ${REAL_LEASE_DISTRICTS:-Chandrapur,Nagpur}   # real mine outlines replace simulated leases here
       DATABASE_URL: postgresql://khanij:${POSTGRES_PASSWORD:-khanij}@db:5432/khanij
       MINIO_ENDPOINT: minio:9000
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-kd_minio_admin}
@@ -106,6 +111,7 @@ services:
     volumes:
       - ./api/app:/srv/app             # same code as the api; restart the worker after code changes
       - ${DATA_DIR:-./data}:/data:ro   # stored DEMs for lease.volume jobs
+      - ./models:/models:ro            # trained AI models for change.detect method=ai
     command: python -m app.worker
     depends_on:
       api: { condition: service_healthy }
@@ -117,7 +123,7 @@ services:
       context: ./frontend     # React app, served by nginx; /api is proxied to the api service
       args:
         VITE_TERRAIN_DEMO_ENABLED: ${VITE_TERRAIN_DEMO_ENABLED:-true}
-    ports: ["8080:80"]
+    ports: ["${WEB_PORT:-8080}:80"]
     depends_on:
       api: { condition: service_healthy }
 

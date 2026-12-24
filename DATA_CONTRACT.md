@@ -83,6 +83,10 @@ A PNG must be the **bare image** (no title, axes or colour bar), north-up, so it
 
 Kinds to use: `m1_mine_probability`, `m2_change`, `m3_riverbed_score`, `m5_ddsm`.
 
+`liss4_falsecolor`: a LISS-IV 5 m false-colour scene (NIR, red, green) written by `ai/liss4_overlays.py` from the scenes `ai/prepare_liss4.py` prepared. Change review shows the earliest and latest of them as a "LISS-IV 5 m" before/after option next to Sentinel-2, with the credit "LISS-IV 5 m © NRSC/ISRO (Bhoonidhi)". The change mask and candidates still come from the Sentinel-2 run.
+
+`liss4_natural`: the same LISS-IV scene in natural colour, written next to it as `liss4nat_<date>.png`. LISS-IV has no blue band, so blue is simulated: R = red, G = (3 x green + NIR) / 4, B = green. Change review shows it by default and switches to `liss4_falsecolor` (and Sentinel-2 `s2_truecolor` to `s2_swir_falsecolor`) with its "Natural colour (RGB) / False colour" control.
+
 > Note: the existing figures in `09_derived_products/*.png` have titles and colour bars, so the API lists them as `overlay: false` (side-panel only). The Sentinel quicklooks are bare images and are used as map overlays with the AOI box as approximate bounds.
 
 ## 5. Metrics (CSV)
@@ -142,7 +146,7 @@ Generated in code by `api/app/leases.py` and loaded with the rest of the seed da
 | `simulated` | always `true` |
 | geometry | MultiPolygon, EPSG:4326 |
 
-Chandrapur boundaries are drawn around real Sentinel-2 change from the 2024-01-08 → 2025-12-28 run so the audit shows each planted case (101 outside, 102 inside only, 103 inside after expiry); Gadchiroli and Nagpur boundaries sit near the AOI centre. None is a real lease boundary. The Gadchiroli (`MH_Surjagarh_Gadchiroli_iron`) and Nagpur (`MH_Nagpur_manganese`) AOI centres are approximate; check them against imagery when their Sentinel-2 scenes are downloaded.
+Chandrapur boundaries sit on the real coal pits in the north-east of the site (moved on 22 December 2026): 101 is the working central pit with 3.9 ha of new clearing outside it, 102 the working north-west pit (cut off by the scene edge, no flagged change), 103 the old workings to the south with 4.3 ha of clearing inside, mostly after its June 2024 expiry; Gadchiroli leases 201 and 202 are drawn on the real Surjagarh mine area (202 has a real pit extension outside its line); 203 and the Nagpur leases sit on ground with no new mining. None is a real lease boundary. The Gadchiroli AOI centre was moved 7.8 km south on 22 December 2026, because the first box missed the mine.
 
 ## 9. Change detection job (`change.detect/1`, Phase 5)
 
@@ -159,7 +163,8 @@ The contract between whatever detects change (today the dBSI/dNDVI baseline in `
 | `dndvi_max` | no | -0.15 | and dNDVI is below this |
 | `min_valid_fraction` | no | 0.6 | reject a scene with fewer clear SCL pixels (classes 2, 4, 5, 6, 7, 11) |
 | `min_area_m2` | no | 2000 | drop smaller polygons |
-| `reflectance_offset` | no | 0 | use -1000 for L2A processing baseline 04.00+ scenes |
+| `reflectance_offset` | no | 0 | use -1000 for L2A processing baseline 04.00+ scenes (`method=ai` uses -1000 when left at 0) |
+| `method` | no | `baseline` | `baseline` = dBSI/dNDVI rule. `ai` = the baseline rule and the trained land model must both agree (`models/khanij_land.onnx`, see `ai/README.md`); needs all seven reflectance bands. Far fewer false alarms, but it misses small pits and mining that starts on bare ground. 503 if the model file is not installed. |
 
 Both scenes are stored in MinIO with SHA-256 before the job is queued. The RabbitMQ envelope carries only `job_id` and `job_type = change.detect`. Job status follows the usual flow: `queued → validating → processing → complete`, or `rejected` with `error_code = invalid_scene_pair` (for example too cloudy or wrong bands), or `failed` after retries.
 
@@ -169,7 +174,7 @@ Both scenes are stored in MinIO with SHA-256 before the job is queued. The Rabbi
 |---|---|
 | `contract_version` | `change.detect/1` |
 | `job_type`, `aoi_id` | `change.detect`, the AOI |
-| `method` | `name` (`s2_dbsi_dndvi`), `version`, `parameters` actually used, `valid_scl_classes` |
+| `method` | `name` (`s2_dbsi_dndvi`, or `khanij_land_unet` with `model_sha256`), `version`, `parameters` actually used, `valid_scl_classes` |
 | `sources` | `[before, after]`: `role`, `filename`, `acquired`, `sha256`, `asset_id`, `crs`, size, `resolution_m`, `valid_fraction` |
 | `grid` | analysis grid (the before scene): `crs`, `resolution_m`, `width`, `height`, `bounds_wgs84` |
 | `summary` | `valid_overlap_fraction`, `changed_pixels`, `changed_area_m2`, `candidate_count`, `candidate_area_m2` |
@@ -194,7 +199,7 @@ Candidate properties: `candidate_id` (`C0001`…), `area_m2`, `pixel_count`, `me
 When a `change.detect` job completes, the worker also saves the run (`change_runs`) and its candidates (`change_candidates`) in PostGIS. The audit then takes, for each lease, the **latest** completed run of its AOI (or the run named by `job_id`) and measures candidate area:
 
 - **inside** the lease polygon: expected mining activity, feeds L2 reconciliation;
-- in the **outside ring**, `buffer_m` wide around the boundary (default: the lease's `audit_buffer_m`, 500 m): a boundary-violation candidate.
+- in the **outside ring**, `buffer_m` wide around the boundary (default: the lease's `audit_buffer_m`, 500 m), leaving out ground inside any other lease: a boundary-violation candidate.
 
 Candidates an officer has marked `rejected`, and candidates smaller than `min_candidate_m2` (default 5,000 m², which drops field and crop noise from the baseline), are left out. Leases are ranked by outside area, then inside area.
 
@@ -239,6 +244,9 @@ The response also lists the `runs` used, `lease_count`, `flagged_count` and a `d
 | `flags` | flagged gaps and failed checks |
 | `thresholds`, `simulated`, `disclaimer` | |
 
+These files now exist for all 9 leases (`ai/make_dispatch.py`), still SIMULATED. `l2/tickets/<lease_id>.parquet` holds one row per truck
+trip, `l2/planted_cases.csv` the planted answers, and `l2/volume_series.csv` the volumes measured from the simulated surveys.
+
 Pass `measured: {volume_m3, uncertainty_m3_1sigma, source}` to use a terrain or survey volume instead of the mock surveys.
 
 ## 12. Risk, halt approval, cases and notices (Phase 7, L6, flows F1/F3)
@@ -258,7 +266,7 @@ Levels: high >= 50, medium >= 25. One fully developed serious violation alone is
 | unaccounted_removal | 50 | 10% measured but not dispatched (once flagged, >5%) |
 | under_declaration | 50 | 15% dispatched but not in MCDR (once flagged) |
 | transit_mismatch | 30 | 10% weighed above e-TP (once flagged) |
-| environmental_flag | 20 | Phase 8; always 0 for now |
+| environmental_flag | 20 | 5 ha of vegetation loss outside, or no valid clearance (section 13) |
 | etp_night_passes | 10 | 20% of passes issued at night |
 
 Each factor returns `value`, `weight`, `points`, `detail` and `sources` (record ids). `rules` repeats the
@@ -332,6 +340,12 @@ scales to 1.0 at 5 ha; no valid EC = 1.0; water change 0.6; EC cap and CTO lapse
 | scenes | source scene ids separated by `;` (cited as sources) |
 | simulated | `true` or `false` |
 | record_id | optional id to cite; default `L5-<lease_id>` |
+| farmland_change_ha | optional, not read by the app: farmland that turned bare, left out of the figures above |
+
+The file now exists for all 9 simulated leases and the real leases with a published outline (Bhatadi, Surjagarh),
+measured by `ai/env_change.py` from real Sentinel-2 pairs. It needs `07_landcover_water/<aoi>_ESA_WorldCover_2021.tif`
+for each site (an AOI clip of the ESA WorldCover 2021 tile from the open bucket
+`https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/`); sites without one are skipped.
 
 **EC-condition checklist.** Six conditions (EC-01..EC-06); four have automatic checks (production cap,
 vegetation outside, water body, CTO), two are officer-only (green belt, compliance report).
@@ -399,3 +413,88 @@ saved as `derived/lease-volume/<lease_id>/<run_id>.json` in MinIO with its SHA-2
 `GET /leases/{id}/volume-runs` lists a lease's saved runs (newest first, summaries only) and
 `GET /leases/{id}/volume-runs/{run_id}` returns one in full. Deleting a survey DEM also deletes the runs that
 used it. The screen opens on the lease's latest saved run and never measures on its own.
+
+## 15. Real lease outlines (`reference_leases`, reference only)
+
+Real boundaries are kept apart from the SIMULATED `leases` table. Reconciliation, quota and the halt queue still
+run on the simulated leases, because only they have e-TP / MCDR / survey records.
+
+Since migration 0015, every real lease that has an outline is also upserted into `leases` with `simulated=false`,
+`boundary_quality`, `area_ha_stated`, `source`, `source_url` (at load and at every API start). It then appears in
+Lease audit, Change review and Measure volume, labelled "Real lease · <quality>". Its audit ring only subtracts other
+real leases, so the planted simulated scenarios are unchanged. `valid_from`/`valid_to` may be NULL (not published).
+Reconciliation, `/risk`, the halt scan and the executive report skip real leases; `GET /leases/{id}/reconciliation`
+answers 409 for them, because no dispatch, weighbridge or MCDR records are connected.
+
+OSM mine footprints: `ai/fetch_osm_mines.py` writes `14_app_data/osm_mines/<aoi>/osm_mines_<YYYY-MM-DD>.geojson` (Overpass
+attic snapshot). `GET /osm-mines?district=&aoi=&date=` serves the latest (or named) snapshot; `reshaped_since` marks
+outlines that differ from the earliest snapshot. Drawn on Alerts & map as dotted slate lines. Volunteer-mapped mine
+extent, ODbL; never a lease boundary.
+
+Real mine outlines as leases (`REAL_LEASE_DISTRICTS`, compose default `Chandrapur,Nagpur`): in those districts the
+SIMULATED leases are not loaded. Instead every OSM `quarry` of at least 2 ha in the latest snapshot becomes a real
+lease (`simulated=false`, `boundary_quality=mine_footprint`, `source_url` = the OSM way). Ids: a named mine that
+matches a published record keeps that id, lessee and stated area (Bhatadi: `MH-CHD-BHATADI-WCL`, now drawn from the
+mapped outline instead of the published box); other named mines `MH-<DIS>-<NAME>-OSM`; unnamed ones
+`MH-<DIS>-OSM-W<way>` with lessee "Lessee not published". `mine_footprint` is the mapped extent of digging, not the
+legal lease: change "outside" it means outside the mapped pit, which the flying squad checks on the ground. These
+leases get change, boundary, volume and environment (`ai/env_change.py` measures them too), never reconciliation,
+risk or a halt; the halt walkthrough runs on Gadchiroli, which keeps its simulated leases and records.
+Unset `REAL_LEASE_DISTRICTS` (tests do) to bring the simulated leases back everywhere.
+
+| Source | Where | Notes |
+|---|---|---|
+| Curated published records | `api/app/reference_leases/meta.csv` (+ `corners.csv`) | shipped in the image |
+| DGM / IBM export | `data/14_app_data/leases/reference_leases.geojson` | output of `python -m app.lease_import`; wins on the same `lease_id` |
+
+`meta.csv`: `lease_id, aoi_id, district, mineral, lessee, valid_from, valid_to, area_ha_stated, boundary_quality,
+lat_min, lat_max, lon_min, lon_max, source, source_url, note`. `corners.csv`: `lease_id, part, seq, lat, lon`
+(decimal or DMS such as `19°36'58.96"N`). KML (Placemark name = lease_id) and GeoJSON (`lease_id` property) are
+also accepted. Shapefiles: convert with `ogr2ogr -f GeoJSON -t_srs EPSG:4326`.
+
+`boundary_quality`:
+- `surveyed`: DGPS / pillar corners from the lease deed, mining plan or DGM register.
+- `digitised`: corners read off a published map (approximate).
+- `published_extent`: only the bounding lat/long range is published. The rectangle is larger than the lease,
+  so it can rule activity out of a lease, never in.
+- `mine_footprint` (leases table only): the OpenStreetMap outline of the pit, see above.
+
+The importer warns when the drawn area differs from the stated area by more than 10% (corner order or a missing
+part). The table is refilled at every API start. `GET /reference-leases?aoi=&district=` returns a GeoJSON
+FeatureCollection with `area_ha_stated`, `area_ha_drawn`, `boundary_quality`, `source`, `source_url` and `note`.
+Alerts & map draws these as dotted outlines labelled with the lessee and quality.
+
+    cd api && python -m app.lease_import --meta meta.csv --corners corners.csv --out ../data/14_app_data/leases/reference_leases.geojson
+
+## 16. Lease alerts and the step-by-step flow (`lease_alerts`)
+
+One lease alert per lease with change near or inside it, or a met halt rule. It moves between stages:
+
+| Stage | Inbox (frontend role) | Actions that fit |
+|---|---|---|
+| `officer_review` | Mining officer | `start` (opens the case), `save_step` (`data.step` one of alert, boundary, volume, records, environment, decide), `close` (note), `send_to_squad` (note = what to check), `recommend_halt` (note; simulated leases only) |
+| `field_check` | Flying squad | `submit_field` (`data`: digging_seen, machines_present, vehicles_loading, pillars_found, illegal_activity_seen yes/no, photos; note) |
+| `awaiting_collector` | District Collector | `approve` (runs the halt approval, opens the case and drafts the EN/MR order), `return` (note; rejects the pending recommendation) |
+| `closed` (`outcome` no_issue) | Collector, "Closed by officer" | `confirm_closed`, `reopen` (note) |
+| `order_issued` | none | none |
+
+There is no sign-in and no role check on the server: any caller may send any action that fits the stage
+(409 otherwise). The role dropdown in the top bar picks the inbox.
+
+The case and its hashed evidence manifest open when the officer starts an alert (`start`, or the first
+`save_step`/`recommend_halt`) on a simulated lease; `case_id` is set then and the halt order later goes on that
+same case. Real leases have no records connected, so they get no case. Closing an alert closes its case;
+`reopen` opens it again. When the Collector returns or reopens an alert, `returned_note` holds
+`{"note", "by", "from": "collector_return" | "collector_reopen"}` until the officer moves it on.
+
+- `POST /lease-alerts/scan?district=` raises alerts; idempotent (one open alert per lease).
+- `GET /lease-alerts?stage=&district=&outcome=` lists alerts, highest risk and largest outside change first.
+- `GET /lease-alerts/summary?district=` returns the Collector's summary line: `open_alerts`, `by_stage`,
+  `royalty_at_risk_inr` ± `royalty_at_risk_unc_inr_1sigma` (placeholder rates), `halts_approved_this_month`.
+- `GET /lease-alerts/{id}` returns the alert with `steps`, `field_report`, `case_id` and `history` (from `audit_log`).
+- `POST /lease-alerts/{id}/actions` with `{"action", "actor"?, "note"?, "data"?}`.
+- `POST /lease-alerts/{id}/photos` (multipart `photo` JPEG/PNG up to 15 MB, `taken_by`, `lat`, `lon`): only at
+  `field_check`. Kept privately in MinIO at `field/<alert_id>/<photo_id>.<ext>` with its SHA-256; listed in
+  `field_photos` and by id in `field_report.photos`. `GET /lease-alerts/{id}/photos/{photo_id}` returns it.
+- `POST /cases/{id}/documents/{doc_id}/edit` with `{"officer", "text"}` saves edited wording of a draft as a new
+  hashed draft; the old draft is kept as `superseded`. Only drafts can be edited.

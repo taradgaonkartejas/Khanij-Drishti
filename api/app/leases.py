@@ -3,7 +3,8 @@
 These are not real leases. Lease ids, lessees, boundaries, dates and the planted scenarios are made up
 so the lease-boundary audit (L1) and, later, dispatch reconciliation (L2) and the quota engine (L6)
 have known cases to find. Chandrapur boundaries are drawn around real Sentinel-2 change (see
-_ALIGNED_BOXES); Gadchiroli and Nagpur are placed near the AOI centre until their scenes are run.
+_ALIGNED_BOXES), and so are two of the Gadchiroli ones. Nagpur leases are placed near the AOI centre: the AI
+found no new mining there.
 None of them is a real lease boundary.
 
 Every lease carries a `planted_scenario` so tests and the demo script know the expected outcome:
@@ -36,7 +37,7 @@ _LEASES = [
      "2012-04-01", "2042-03-31", "outside_boundary", (-0.030, -0.030), (1.6, 1.1), 12),
     ("MH-CHD-ML-102", "MH_Chandrapur_coal", "coal", "Simulated Irai Coal Mining Pvt Ltd",
      "2010-07-01", "2040-06-30", "over_quota", (0.025, -0.025), (1.4, 1.2), -8),
-    ("MH-CHD-ML-103", "MH_Chandrapur_coal", "limestone", "Simulated Rajura Cement Minerals Ltd",
+    ("MH-CHD-ML-103", "MH_Chandrapur_coal", "coal", "Simulated Rajura Coal Minerals Ltd",
      "2004-01-01", "2024-06-30", "expired", (0.000, -0.045), (1.0, 0.8), 25),
     ("MH-GAD-ML-201", "MH_Surjagarh_Gadchiroli_iron", "iron ore", "Simulated Etapalli Iron Ore Ltd",
      "2007-03-01", "2057-02-28", "under_declared", (-0.015, 0.010), (2.0, 0.9), 35),
@@ -53,14 +54,18 @@ _LEASES = [
 ]
 
 
-# Chandrapur leases are drawn around real change from the first Compose run of change.detect/1
-# (S2 2024-01-08 vs 2025-12-28, dBSI/dNDVI baseline), so the demo audit shows each planted case on
-# real satellite change: 101 has a large change area spilling west of its boundary, 102 has change
-# only inside, and 103 (expired) has change inside after its expiry. (west, south, east, north), EPSG:4326.
+# Chandrapur leases are drawn on the real coal pits in the north-east of the site, using change from change.detect/1
+# (S2 2024-01-08 vs 2025-12-28, dBSI/dNDVI baseline): 101 is the working central pit, with new clearing around it;
+# 102 is the working north-west pit, cut off by the scene edge; 103 (expired June 2024) is the old workings south of
+# 101, with clearing between December 2024 and December 2025. (west, south, east, north), EPSG:4326.
 _ALIGNED_BOXES = {
-    "MH-CHD-ML-101": (79.2245, 20.0300, 79.2330, 20.0420),
-    "MH-CHD-ML-102": (79.2950, 19.9500, 79.3100, 19.9700),
-    "MH-CHD-ML-103": (79.2205, 19.9365, 79.2395, 19.9460),
+    "MH-CHD-ML-101": (79.3086, 20.0202, 79.3265, 20.0340),
+    "MH-CHD-ML-102": (79.2702, 20.0444, 79.2832, 20.0500),
+    "MH-CHD-ML-103": (79.3204, 20.0093, 79.3348, 20.0199),
+    # Gadchiroli, from the AI detector on S2 2024-01-08 vs 2025-12-28: 202 has a pit extension spilling north-west
+    # into forest, 201 covers the yard south of the pit. 203 stays on ground with no change.
+    "MH-GAD-ML-201": (80.3506, 19.5951, 80.3640, 19.6077),
+    "MH-GAD-ML-202": (80.3600, 19.6150, 80.3763, 19.6331),
 }
 
 

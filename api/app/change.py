@@ -12,6 +12,10 @@ Changed pixels are grouped into 8-connected polygons; polygons smaller than `min
 
 A candidate is a screening result, not a finding of illegal mining. The baseline has no calibrated
 confidence, so `confidence` is null; `change_score` only ranks candidates within one job.
+
+`method: "ai"` keeps a changed pixel only when the trained land model (land_ai.py) also sees new mine footprint
+there. On the labelled test each signal alone was right about one time in ten; together, every time (see
+ai/README.md). It misses mining that starts on ground that was already bare. The result shape is the same.
 """
 from __future__ import annotations
 
@@ -23,6 +27,9 @@ from rasterio.features import rasterize, shapes
 from rasterio.io import MemoryFile
 from rasterio.warp import Resampling, calculate_default_transform, reproject, transform_bounds, transform_geom
 
+from . import land_ai
+
+DETECTORS = ("baseline", "ai")
 CONTRACT_VERSION = "change.detect/1"
 METHOD_NAME = "s2_dbsi_dndvi"
 METHOD_VERSION = 1
@@ -79,11 +86,14 @@ def _check_scene(dataset, role: str) -> None:
         raise ChangeInputError(f"The {role} scene is larger than {MAX_PIXELS:,} pixels; crop it to the AOI.")
 
 
-def _read_bands(dataset, params, grid=None) -> dict[str, np.ndarray]:
+def _read_bands(dataset, params, grid=None, bands=REQUIRED_BANDS) -> dict[str, np.ndarray]:
     """Read the needed bands, resampled onto `grid` (crs, transform, width, height) when given."""
     idx = _band_index(dataset)
+    missing = [b for b in bands if b not in idx]
+    if missing:
+        raise ChangeInputError(f"The scene is missing band(s) {', '.join(missing)}, which this detector needs.")
     out = {}
-    for name in REQUIRED_BANDS:
+    for name in bands:
         if grid is None:
             arr = dataset.read(idx[name])
         else:
@@ -98,7 +108,9 @@ def _read_bands(dataset, params, grid=None) -> dict[str, np.ndarray]:
     return out
 
 
-def _indices(b: dict[str, np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
+def _indices(b: dict[str, np.ndarray], shift: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
+    if shift:
+        b = {k: v + shift for k, v in b.items() if k != "SCL"}
     with np.errstate(divide="ignore", invalid="ignore"):
         ndvi = (b["B08"] - b["B04"]) / (b["B08"] + b["B04"])
         bsi_num = (b["B11"] + b["B04"]) - (b["B08"] + b["B02"])
@@ -133,6 +145,13 @@ def detect_change_with_rasters(before_bytes: bytes, after_bytes: bytes, override
                                aoi_id: str | None = None, source_meta: dict | None = None):
     """Like detect_change, plus the rasters to store as artifacts: {name: (bytes, media_type, meta)}."""
     params = resolve_parameters(overrides)
+    detector = (overrides or {}).get("method") or "baseline"
+    if detector not in DETECTORS:
+        raise ChangeInputError(f"Unknown detector {detector!r}; use one of {', '.join(DETECTORS)}.")
+    use_ai = detector == "ai"
+    if use_ai and params["reflectance_offset"] == 0:
+        params["reflectance_offset"] = land_ai.L2A_OFFSET
+    bands = (*land_ai.BANDS, "SCL") if use_ai else REQUIRED_BANDS
     source_meta = source_meta or {}
     try:
         with MemoryFile(before_bytes) as mb, mb.open() as before, \
@@ -142,8 +161,8 @@ def detect_change_with_rasters(before_bytes: bytes, after_bytes: bytes, override
             grid = (before.crs, before.transform, before.width, before.height)
             same_grid = (after.crs == before.crs and after.transform == before.transform
                          and after.width == before.width and after.height == before.height)
-            b0 = _read_bands(before, params)
-            b1 = _read_bands(after, params, None if same_grid else grid)
+            b0 = _read_bands(before, params, bands=bands)
+            b1 = _read_bands(after, params, None if same_grid else grid, bands)
 
             valid0 = np.isin(b0["SCL"], VALID_SCL_CLASSES)
             valid1 = np.isin(b1["SCL"], VALID_SCL_CLASSES)
@@ -156,11 +175,18 @@ def detect_change_with_rasters(before_bytes: bytes, after_bytes: bytes, override
                         f"(minimum {params['min_valid_fraction']:.0%}). Pick a clearer date; monsoon "
                         "scenes are the gap that Sentinel-1 radar fills.")
 
-            ndvi0, bsi0 = _indices(b0)
-            ndvi1, bsi1 = _indices(b1)
+            # The rule's thresholds were set on reflectance without the L2A offset, so the AI method takes it out here.
+            shift = -params["reflectance_offset"] / params["reflectance_scale"] if use_ai else 0.0
+            ndvi0, bsi0 = _indices(b0, shift)
+            ndvi1, bsi1 = _indices(b1, shift)
             dndvi, dbsi = ndvi1 - ndvi0, bsi1 - bsi0
             valid = valid0 & valid1 & np.isfinite(dndvi) & np.isfinite(dbsi)
             changed = valid & (dbsi > params["dbsi_min"]) & (dndvi < params["dndvi_max"])
+            gain = None
+            if use_ai:
+                stacks = [np.clip(np.stack([b[n] for n in land_ai.BANDS]), 0, 1.5) for b in (b0, b1)]
+                mine, gain, _ = land_ai.new_mine_mask(*stacks)
+                changed &= mine
 
             pixel_area = abs(before.transform.a * before.transform.e)
             crs, transform = before.crs, before.transform
@@ -179,6 +205,8 @@ def detect_change_with_rasters(before_bytes: bytes, after_bytes: bytes, override
         counts = np.bincount(labels.ravel(), minlength=len(features) + 1)
         sum_dbsi = np.bincount(labels.ravel(), weights=np.where(changed, dbsi, 0).ravel(), minlength=len(features) + 1)
         sum_dndvi = np.bincount(labels.ravel(), weights=np.where(changed, dndvi, 0).ravel(), minlength=len(features) + 1)
+        if use_ai:
+            sum_gain = np.bincount(labels.ravel(), weights=np.where(changed, gain, 0).ravel(), minlength=len(features) + 1)
         for i, geom in enumerate(features, start=1):
             if counts[i] == 0:
                 continue
@@ -195,7 +223,7 @@ def detect_change_with_rasters(before_bytes: bytes, after_bytes: bytes, override
                     "pixel_count": int(counts[i]),
                     "mean_dbsi": round(mean_dbsi, 4),
                     "mean_dndvi": round(mean_dndvi, 4),
-                    "change_score": round(min(1.0, (mean_dbsi - params["dbsi_min"]) / 0.3 * 0.5
+                    "change_score": round(float(np.clip(sum_gain[i] / counts[i], 0, 1)), 4) if use_ai else round(min(1.0, (mean_dbsi - params["dbsi_min"]) / 0.3 * 0.5
                                               + (params["dndvi_max"] - mean_dndvi) / 0.5 * 0.5), 4),
                     "confidence": None,
                     "lease_id": None,
@@ -218,13 +246,20 @@ def detect_change_with_rasters(before_bytes: bytes, after_bytes: bytes, override
     if params["reflectance_offset"] == 0:
         warnings.append("No L2A reflectance offset applied; scenes from processing baseline 04.00+ "
                         "may need reflectance_offset=-1000.")
+    method = {"name": METHOD_NAME, "version": METHOD_VERSION, "parameters": params}
+    if use_ai:
+        method = {"name": land_ai.METHOD_NAME, "version": land_ai.METHOD_VERSION, "model_sha256": land_ai.model_sha256(),
+                  "device": land_ai.device(),
+                  "parameters": {**{k: params[k] for k in ("dbsi_min", "dndvi_max", "min_valid_fraction", "min_area_m2", "reflectance_scale",
+                                                           "reflectance_offset", "max_candidates")},
+                                 "mine_after_min": land_ai.MINE_AFTER_MIN, "mine_gain_min": land_ai.MINE_GAIN_MIN}}
+        warnings.append("change_score is the model's mean gain in mine probability. It is not a calibrated confidence.")
     rasters = render_change_rasters(changed, valid, dbsi, dndvi, crs, transform)
     return {
         "contract_version": CONTRACT_VERSION,
         "job_type": "change.detect",
         "aoi_id": aoi_id,
-        "method": {"name": METHOD_NAME, "version": METHOD_VERSION, "parameters": params,
-                   "valid_scl_classes": list(VALID_SCL_CLASSES)},
+        "method": {**method, "valid_scl_classes": list(VALID_SCL_CLASSES)},
         "sources": reports,
         "grid": {"crs": crs.to_string(), "resolution_m": round(abs(transform.a), 3),
                  "width": int(changed.shape[1]), "height": int(changed.shape[0]), "bounds_wgs84": bounds_wgs84},

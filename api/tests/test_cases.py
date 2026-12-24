@@ -286,6 +286,19 @@ class CaseFlowPostgisTests(unittest.TestCase):
         order = [d for d in case["documents"] if d["kind"] == "halt_order"]
         self.assertEqual({d["lang"] for d in order}, {"en", "mr"})
 
+        # The Collector may reword a draft: the new wording is a new hashed draft, the old one is kept superseded.
+        en_order = next(d for d in order if d["lang"] == "en")
+        edited = cases.edit_document(case["case_id"], en_order["doc_id"], "Collector", "Reworded order text.")
+        docs = {d["doc_id"]: d for d in edited["documents"]}
+        self.assertEqual(docs[en_order["doc_id"]]["status"], "superseded")
+        new = next(d for d in edited["documents"] if d["kind"] == "halt_order" and d["lang"] == "en"
+                   and d["status"] == "draft")
+        self.assertEqual(cases.document_text(case["case_id"], new["doc_id"])[0], "Reworded order text.\n")
+        with self.assertRaises(cases.WorkflowError):
+            cases.edit_document(case["case_id"], en_order["doc_id"], "Collector", "again")   # superseded
+        with self.assertRaises(cases.WorkflowError):
+            cases.edit_document(case["case_id"], new["doc_id"], "Collector", "   ")
+
         # Show-cause notice: only approved facts appear; a fact the officer rejects never does.
         royalty = next((f for f in case["facts"] if f["kind"] == "royalty_at_risk"), None)
         other = [f["fact_id"] for f in case["facts"] if f["status"] == "proposed" and f is not royalty]

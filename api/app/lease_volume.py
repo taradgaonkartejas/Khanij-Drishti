@@ -30,12 +30,13 @@ DEM_DIR = DATA_DIR / "04_dem"
 # when too few stable cells exist to measure the spread directly.
 PRODUCTS: dict[str, dict[str, Any]] = {
     "NASADEM_SRTM": {"label": "NASADEM (SRTM)", "sigma_m": 5.0},
+    "SRTMGL1": {"label": "SRTM GL1 (2000)", "sigma_m": 5.0},
     "ALOS_AW3D30": {"label": "ALOS AW3D30", "sigma_m": 4.4},
     "COPDEM30": {"label": "Copernicus DEM GLO-30", "sigma_m": 2.5},
     "SURVEY": {"label": "Survey DEM", "sigma_m": 0.3},
 }
 SURVEY_PREFIX = "survey:"
-_NAME = re.compile(r"^(?P<aoi>.+?)_(?P<product>NASADEM_SRTM|ALOS_AW3D30|COPDEM30)_(?:DSM|DEM|DTM)_(?P<period>[0-9-]+)\.tif$")
+_NAME = re.compile(r"^(?P<aoi>.+?)_(?P<product>NASADEM_SRTM|SRTMGL1|ALOS_AW3D30|COPDEM30)_(?:DSM|DEM|DTM)_(?P<period>[0-9-]+)\.tif$")
 MIN_STABLE_CELLS = 200
 VINTAGE_NOTE = ("Stored global DEMs date from 2000 to 2015 and differ in sensor and method. They are surface "
                 "models, so trees and buildings count as height. They show long-term relief and pit depth, "
@@ -125,11 +126,12 @@ def check_survey_dem(lease: dict[str, Any], data: bytes) -> dict[str, Any]:
 
 
 def lease_with_ring(lease_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The lease as a GeoJSON feature and its audit ring geometry (lease buffered by audit_buffer_m, minus the lease)."""
+    """The lease as a GeoJSON feature and its audit ring geometry (lease buffered by audit_buffer_m, minus every lease)."""
     from .db import one
     from .reconcile import LeaseNotFound
     r = one("""SELECT ST_AsGeoJSON(geom, 6)::json AS geometry, to_jsonb(l) - 'geom' AS properties,
-                      ST_AsGeoJSON(ST_Difference(ST_Buffer(geom::geography, audit_buffer_m)::geometry, geom), 6)::json AS ring
+                      ST_AsGeoJSON(ST_Difference(ST_Buffer(geom::geography, audit_buffer_m)::geometry,
+                          (SELECT ST_Union(o.geom) FROM leases o WHERE o.aoi_id = l.aoi_id AND o.simulated = l.simulated)), 6)::json AS ring
                FROM leases l WHERE lease_id = %s""", (lease_id,))
     if not r:
         raise LeaseNotFound(f"lease {lease_id} not found")

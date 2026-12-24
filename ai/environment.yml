@@ -1,0 +1,13 @@
+# KhanijDrishti AI environment (training + inference, NVIDIA GPU)
+#   conda env create -f ai/environment.yml
+#   conda activate khanij
+name: khanij
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.12
+  - pip
+  - nodejs=22
+  - pip:
+      - -r requirements.txt

@@ -480,14 +480,16 @@ export function CesiumTerrainView({ outlines, analysis, mode, exaggeration, opac
     if (!points.length) return;
     const xs = points.map((point) => point[0]), ys = points.map((point) => point[1]);
     const west = Math.min(...xs), east = Math.max(...xs), south = Math.min(...ys), north = Math.max(...ys);
-    const distance = Math.max((east - west) * 111_000, (north - south) * 111_000) * 2.5;
-    viewer.camera.flyTo({
-      destination: Cesium.Cartesian3.fromDegrees((west + east) / 2, (south + north) / 2, distance),
-      orientation: { heading: Cesium.Math.toRadians(0), pitch: Cesium.Math.toRadians(-37), roll: 0 },
-      duration: 0.8,
+    const range = Math.max((east - west) * 111_000, (north - south) * 111_000) * 1.6;
+    // Aim at the surface itself: a tilted camera placed straight above it would look past it to the north.
+    const centre = Cesium.Cartesian3.fromDegrees((west + east) / 2, (south + north) / 2, elevationSamples(analysis, 'after').min);
+    viewer.camera.flyToBoundingSphere(new Cesium.BoundingSphere(centre, 1), {
+      offset: new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-37), range), duration: 0.8,
     });
   }, [analysis]);
 
+  const focusSurfaceRef = useRef({ analysis, mode, exaggeration });
+  focusSurfaceRef.current = { analysis, mode, exaggeration };
   const outlineRefs = useRef<Cesium.Entity[]>([]);
   useEffect(() => {
     const viewer = viewerRef.current;
@@ -511,10 +513,14 @@ export function CesiumTerrainView({ outlines, analysis, mode, exaggeration, opac
   useEffect(() => {
     const viewer = viewerRef.current;
     if (!viewer || viewer.isDestroyed() || !focusCoordinate) return;
-    viewer.camera.flyTo({
-      destination: Cesium.Cartesian3.fromDegrees(focusCoordinate.longitude, focusCoordinate.latitude, focusCoordinate.height),
-      orientation: { heading: 0, pitch: Cesium.Math.toRadians(-48), roll: 0 },
-      duration: 0.7,
+    // Aim at the drawn surface, not sea level: high ground would otherwise push the patch out of view.
+    const { analysis: shown, mode: surface, exaggeration: factor } = focusSurfaceRef.current;
+    const cell = shown && nearestGridCell(shown, focusCoordinate.longitude, focusCoordinate.latitude);
+    const { source, min } = shown ? elevationSamples(shown, surface) : { source: [], min: 0 };
+    const ground = cell ? min + ((sampleGrid(source, cell.row, cell.col) ?? min) - min) * factor : 0;
+    const target = Cesium.Cartesian3.fromDegrees(focusCoordinate.longitude, focusCoordinate.latitude, ground);
+    viewer.camera.flyToBoundingSphere(new Cesium.BoundingSphere(target, 1), {
+      offset: new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-48), focusCoordinate.height), duration: 0.7,
     });
   }, [focusCoordinate]);
 
