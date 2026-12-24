@@ -84,6 +84,85 @@ def build_report_data(district: str | None, start: str, end: str) -> dict[str, A
             "simulated": bool(leases), "caveats": caveats}
 
 
+DEPTH_RANGE_M = (5.0, 15.0)   # assumed working depth for the area-based estimate (no recent DEM)
+
+
+def _density(mineral: str | None) -> tuple[str, float] | None:
+    """Placeholder bulk density for a free-text mineral ('coal (opencast + fires)' -> coal)."""
+    from .minerals import MINERALS
+    m = (mineral or "").lower()
+    for key, cfg in MINERALS.items():
+        if key.split()[0] in m:
+            return key, cfg["bulk_density_t_m3"]
+    return None
+
+
+def removal_estimate(area_ha: float | None, mineral: str | None) -> dict[str, Any] | None:
+    """Material moved over the dug area: area x assumed depth range x placeholder density. An ESTIMATE for
+    ranking and field planning only; a survey or drone DEM replaces it (lease.volume/1)."""
+    if not area_ha:
+        return None
+    lo, hi = (area_ha * 1e4 * d for d in DEPTH_RANGE_M)
+    dens = _density(mineral)
+    return {"area_ha": area_ha, "depth_m": list(DEPTH_RANGE_M), "volume_m3": [round(lo), round(hi)],
+            "density_t_m3": dens[1] if dens else None, "density_of": dens[0] if dens else None,
+            "tonnes": [round(lo * dens[1]), round(hi * dens[1])] if dens else None, "basis": "area_x_depth_range"}
+
+
+def measured_volume(lease_id: str, mineral: str | None) -> dict[str, Any] | None:
+    """The latest saved volume run whose after-DEM is a survey DEM uploaded for the lease (lease.volume/1)."""
+    from .lease_volume import SURVEY_PREFIX
+    r = rows("""SELECT before_dem, after_dem, summary, measured_at FROM lease_volume_runs
+                WHERE lease_id=%s AND after_dem LIKE %s ORDER BY measured_at DESC LIMIT 1""",
+             (lease_id, SURVEY_PREFIX + "%"))
+    if not r:
+        return None
+    sm, dens = r[0]["summary"] or {}, _density(mineral)
+    cut = [float(sm.get("lease_cut_m3") or 0), float(sm.get("ring_cut_m3") or 0)]
+    return {"basis": "survey_dem", "inside_m3": round(cut[0]), "outside_m3": round(cut[1]),
+            "density_t_m3": dens[1] if dens else None,
+            "outside_t": round(cut[1] * dens[1]) if dens else None, "inside_t": round(cut[0] * dens[1]) if dens else None,
+            "dems": f"{r[0]['before_dem']} -> {r[0]['after_dem']}", "measured_at": str(r[0]["measured_at"])[:10]}
+
+
+def _thumb(site: dict[str, Any]) -> bytes | None:
+    """Before | after image of a before/after site (LISS-IV if present, else the photo pair) with the mine outline
+    (teal) and dug patches (red) drawn on. PNG bytes, or None."""
+    from PIL import Image, ImageDraw
+    from . import before_after as ba
+    pair = site.get("liss") or site
+    paths = [ba.file_path(pair[side].get("photo") or "") for side in ("before", "after")]
+    if not all(paths):
+        return None
+    w, so, e, n = site["bounds"]
+    tiles = []
+    for p in paths:
+        im = Image.open(p).convert("RGB")
+        im.thumbnail((420, 420))
+        d = ImageDraw.Draw(im)
+        W, H = im.size
+
+        def xy(ring):
+            return [((x - w) / (e - w) * W, (n - y) / (n - so) * H) for x, y in ring]
+
+        def rings(g):
+            polys = [g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"]
+            return [r for poly in polys for r in poly[:1]]
+        for g in [x["geometry"] for x in site.get("digging") or []]:
+            for r in rings(g):
+                d.line(xy(r), fill=(220, 38, 38), width=2)
+        if (site.get("lease") or {}).get("geometry"):
+            for r in rings(site["lease"]["geometry"]):
+                d.line(xy(r), fill=(13, 148, 136), width=3)
+        tiles.append(im)
+    out = Image.new("RGB", (tiles[0].width + tiles[1].width + 8, max(t.height for t in tiles)), "white")
+    out.paste(tiles[0], (0, 0))
+    out.paste(tiles[1], (tiles[0].width + 8, 0))
+    buf = io.BytesIO()
+    out.save(buf, "PNG")
+    return buf.getvalue()
+
+
 STEP_LABEL = {"ground": "Hyperspectral check", "alert": "Alert", "boundary": "Boundary", "volume": "Volume",
               "decide": "Decide"}
 
@@ -94,7 +173,8 @@ def real_lease_audit(district: str | None) -> list[dict[str, Any]]:
     from . import before_after as ba
     out = []
     for r in rows("""SELECT l.lease_id, l.district, l.mineral, l.lessee, l.boundary_quality,
-                            a.alert_id, a.stage, a.reason, a.steps, a.outcome, a.closed_note
+                            a.alert_id, a.stage, a.reason, a.steps, a.outcome, a.closed_note, a.field_report,
+                            jsonb_array_length(coalesce(a.field_photos, '[]'::jsonb)) AS photos
                      FROM leases l LEFT JOIN LATERAL (
                        SELECT * FROM lease_alerts x WHERE x.lease_id = l.lease_id ORDER BY x.created_at DESC LIMIT 1) a ON true
                      WHERE NOT l.simulated AND coalesce(l.boundary_quality, '') <> 'showcase'
@@ -105,6 +185,8 @@ def real_lease_audit(district: str | None) -> list[dict[str, Any]]:
         dug = ba.dug(site) if site else None
         emit = (site or {}).get("emit")
         steps = r["steps"] or {}
+        fr = r["field_report"] or {}
+        pair = (site or {}).get("liss") or site
         out.append({
             "lease_id": r["lease_id"], "district": r["district"], "mineral": r["mineral"], "lessee": r["lessee"],
             "alert_id": r["alert_id"], "stage": r["stage"], "outcome": r["outcome"],
@@ -113,6 +195,20 @@ def real_lease_audit(district: str | None) -> list[dict[str, Any]]:
             "dug_period": f"{site['before'].get('date') or '?'} to {site['after'].get('date') or '?'}" if site else None,
             "emit_newly_exposed_ha": emit.get("newly_exposed_ha") if emit else None,
             "emit_period": f"{emit['before']['date']} to {emit['after']['date']}" if emit else None,
+            "emit_classes": [{"label": c["label"], "before": emit["area_ha"]["before"].get(c["key"], 0),
+                              "after": emit["area_ha"]["after"].get(c["key"], 0)} for c in emit["classes"]]
+            if emit else [],
+            "estimate": removal_estimate(dug[1] if dug else (float(reason.get("outside_change_m2") or 0) / 1e4
+                                                              if r["alert_id"] else None), r["mineral"]),
+            "measured": measured_volume(r["lease_id"], r["mineral"]),
+            "estimate_of": "dug outside the outline" if dug else "Sentinel-2 change outside the outline",
+            "sources": ([f"Dug: {site.get('source') or ''}"] if site else [])
+                       + ([f"EMIT {emit['before']['date']} / {emit['after']['date']}"] if emit else [])
+                       + ([f"LISS-IV {pair['before'].get('date')} / {pair['after'].get('date')}"]
+                          if site and site.get("liss") else []),
+            "field": ({"seen": fr.get("illegal_activity_seen"), "note": fr.get("note"), "by": fr.get("by"),
+                       "photos": r["photos"]} if fr else ({"seen": None, "photos": r["photos"]} if r["photos"] else None)),
+            "site_id": site["id"] if site else None,
             "answers": [f"{STEP_LABEL.get(k, k)}: {str(v.get('answer') or '').replace('_', ' ')}"
                         + (f" ({v['note']})" if v.get("note") else "")
                         for k, v in steps.items() if isinstance(v, dict) and (v.get("answer") or v.get("note"))],
@@ -130,6 +226,7 @@ def render_pdf(data: dict[str, Any]) -> bytes:
     ss = getSampleStyleSheet()
     h1 = ParagraphStyle("h1", parent=ss["Title"], fontSize=17, spaceAfter=2, alignment=0)
     h2 = ParagraphStyle("h2", parent=ss["Heading2"], fontSize=12, spaceBefore=8, spaceAfter=4)
+    h3 = ParagraphStyle("h3", parent=ss["Heading3"], fontSize=10, spaceBefore=6, spaceAfter=3)
     body = ParagraphStyle("b", parent=ss["BodyText"], fontSize=9, leading=12)
     small = ParagraphStyle("s", parent=body, fontSize=7.5, leading=9.5, textColor=colors.HexColor("#444444"))
     ink, line, band = colors.HexColor("#1f2a37"), colors.HexColor("#c9ced6"), colors.HexColor("#eef1f5")
@@ -198,12 +295,57 @@ def render_pdf(data: dict[str, Any]) -> bytes:
                        Paragraph(f"{f2(r['emit_newly_exposed_ha'])} ha<br/><font size=6.5>{esc(r['emit_period'])}"
                                  f"</font>", small) if r["emit_newly_exposed_ha"] is not None else "-"])
         story.append(table(rr, [44 * mm, 27 * mm, 24 * mm, 20 * mm, 34 * mm, 31 * mm]))
-        notes = [r for r in data["real_leases"] if r["answers"]]
-        if notes:
-            story.append(Paragraph("Officer review so far", h2))
-            for r in notes:
-                story.append(Paragraph(f"<b>{esc(r['lease_id'])}</b> - {esc('; '.join(r['answers']))}", body))
-                story.append(Spacer(1, 2))
+        from reportlab.platypus import Image as RLImage, KeepTogether
+        from . import before_after as ba
+
+        def fnum(v: float) -> str:
+            return f"{v / 1e6:,.1f} million" if v >= 1e6 else f"{v:,.0f}"
+
+        for r in [x for x in data["real_leases"] if x["alert_id"]]:
+            block = [Paragraph(f"{esc(r['lease_id'])} - {esc(r['lessee'])}", h3)]
+            site = ba.site_for_lease(r["lease_id"]) if r["site_id"] else None
+            if site:
+                png = _thumb(site)
+                if png:
+                    img = RLImage(io.BytesIO(png))
+                    scale = 120 * mm / img.imageWidth
+                    img.drawWidth, img.drawHeight = img.imageWidth * scale, img.imageHeight * scale
+                    img.hAlign = "LEFT"
+                    block += [img, Paragraph("Before (left) and after (right). Teal: mapped mine outline. "
+                                             "Red: dug patches.", small)]
+            m, est = r["measured"], r["estimate"]
+            if m:
+                t = f", about {fnum(m['outside_t'])} t outside at {m['density_t_m3']} t/m3" if m["outside_t"] else ""
+                block.append(Paragraph(f"<b>Material moved (measured, survey DEM {esc(m['dems'])}, "
+                                       f"{m['measured_at']}):</b> {fnum(m['outside_m3'])} m3 outside the outline, "
+                                       f"{fnum(m['inside_m3'])} m3 inside{t}.", body))
+            elif est:
+                t = (f" x {est['density_t_m3']} t/m3 ({esc(est['density_of'])}, placeholder) = "
+                     f"<b>{fnum(est['tonnes'][0])} to {fnum(est['tonnes'][1])} t</b>") if est["tonnes"] else ""
+                block.append(Paragraph(
+                    f"<b>Material moved (ESTIMATE):</b> {est['area_ha']:,.1f} ha {esc(r['estimate_of'])} x "
+                    f"{est['depth_m'][0]:.0f} to {est['depth_m'][1]:.0f} m assumed depth = "
+                    f"{fnum(est['volume_m3'][0])} to {fnum(est['volume_m3'][1])} m3{t}. No recent DEM: this is a "
+                    "range for planning the field check, mostly overburden, not mineral extracted. Upload a survey "
+                    "or drone DEM to replace it with a measured volume.", body))
+            if r["emit_classes"]:
+                er = [["EMIT ground class (ha)", "Before", "After", "Change"]]
+                for c in r["emit_classes"]:
+                    if c["before"] or c["after"]:
+                        er.append([c["label"], f"{c['before']:,.1f}", f"{c['after']:,.1f}",
+                                   f"{c['after'] - c['before']:+,.1f}"])
+                block += [Spacer(1, 2), table(er, [60 * mm, 22 * mm, 22 * mm, 22 * mm])]
+            if r["field"]:
+                f = r["field"]
+                seen = {True: "illegal activity seen", False: "no illegal activity seen", None: "report pending"}[f["seen"]]
+                block.append(Paragraph(f"<b>Field visit:</b> {seen}; {f['photos']} GPS-tagged photo(s)"
+                                       + (f"; note: {esc(f['note'])}" if f.get("note") else ""), body))
+            if r["answers"]:
+                block.append(Paragraph(f"<b>Officer review:</b> {esc('; '.join(r['answers']))}", body))
+            if r["sources"]:
+                block.append(Paragraph("Sources: " + esc(" | ".join(r["sources"])), small))
+            block.append(Spacer(1, 6))
+            story.append(KeepTogether(block))
         story.append(Paragraph(
             "S2 outside: Sentinel-2 change patches outside the mapped outline. Dug: ground green before "
             "and bare after (hyperspectral before vs Sentinel-2 after). EMIT exposed: plants, water or soil "
