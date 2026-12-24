@@ -5,7 +5,7 @@ import { beforeAfterApi, type BeforeAfterSite, type CandidateProps } from '../ap
 import { SwipeMap, type SwipeBasemap } from './SwipeMap';
 import { useI18n } from '../i18n';
 
-type Mode = 'photo' | 'infrared' | 'ground' | 'liss';
+type Mode = 'photo' | 'infrared' | 'ground' | 'liss' | 'emit';
 const VB = 1000;
 
 /** Lon/lat to the image's 0..1000 box (the images are north-up and cover `bounds` exactly). */
@@ -25,13 +25,14 @@ export default function GroundPanel({ leaseId, theme = 'light', compact = false 
   const [split, setSplit] = useState(50);
   const [basemap, setBasemap] = useState<SwipeBasemap>('satellite');
   const [mapFailed, setMapFailed] = useState(false);
+  const [emitDepth, setEmitDepth] = useState(false);
 
   useEffect(() => {
     setSite(undefined);
     beforeAfterApi.forLease(leaseId).then(setSite).catch(() => setSite(null));
   }, [leaseId]);
   useEffect(() => {
-    if (site && ((!site.hyper && (mode === 'infrared' || mode === 'ground')) || (!site.liss && mode === 'liss'))) setMode('photo');
+    if (site && ((!site.hyper && (mode === 'infrared' || mode === 'ground')) || (!site.liss && mode === 'liss') || (!site.emit && mode === 'emit'))) setMode('photo');
   }, [site, mode]);
 
   const shapes = useMemo(() => site ? {
@@ -54,9 +55,10 @@ export default function GroundPanel({ leaseId, theme = 'light', compact = false 
 
   const src = (side: 'before' | 'after') => beforeAfterApi.fileUrl(
     mode === 'photo' ? site[side].url : mode === 'liss' ? site.liss?.[side].url ?? null
+      : mode === 'emit' ? (emitDepth ? site.emit?.[side].minerals_url : site.emit?.[side].url) ?? null
       : mode === 'infrared' ? site.hyper?.infrared[side] ?? null : site.hyper?.ground[side] ?? null);
-  const pair = mode === 'liss' && site.liss ? site.liss : site;
-  const off = (m: Mode) => (m === 'liss' ? !site.liss : m !== 'photo' && !site.hyper);
+  const pair = mode === 'liss' && site.liss ? site.liss : mode === 'emit' && site.emit ? site.emit : site;
+  const off = (m: Mode) => (m === 'liss' ? !site.liss : m === 'emit' ? !site.emit : m !== 'photo' && !site.hyper);
   const total = site.digging.reduce((a, d) => a + d.area_ha, 0);
   const outside = site.digging.reduce((a, d) => a + d.outside_ha, 0);
   const f1 = (v: number) => v.toLocaleString('en-IN', { maximumFractionDigits: 1 });
@@ -66,7 +68,7 @@ export default function GroundPanel({ leaseId, theme = 'light', compact = false 
     <main className="pane map-pane swipe-pane" aria-label={t('before_after')}>
       <div className="swipe-toolbar">
         <div className="seg" role="radiogroup" aria-label={t('ground_view')}>
-          {(['photo', 'infrared', 'ground', 'liss'] as Mode[]).filter((m) => m !== 'liss' || site.liss).map((m) => <button key={m} type="button" role="radio" aria-checked={mode === m}
+          {(['photo', 'infrared', 'ground', 'liss', 'emit'] as Mode[]).filter((m) => (m !== 'liss' || site.liss) && (m !== 'emit' || site.emit)).map((m) => <button key={m} type="button" role="radio" aria-checked={mode === m}
             className={mode === m ? 'on' : ''} disabled={off(m)} onClick={() => setMode(m)}
             title={off(m) ? t('ground_hyper_only') : undefined}>{t(`ground_mode_${m}` as never)}</button>)}
         </div>
@@ -75,9 +77,9 @@ export default function GroundPanel({ leaseId, theme = 'light', compact = false 
             aria-pressed={basemap === b} onClick={() => setBasemap(b)}>{t(b === 'theme' ? 'basemap_theme' : 'basemap_satellite')}</button>)}
         </div>}
         <span className="swipe-dates"><Satellite size={14} />{t('before')} <b>{dateOf('before')}</b>
-          {pair.before.simulated ? <em className="tag sim">{t('simulated')}</em> : <em className="tag real">{t('ground_real_image')}</em>}
+          {'simulated' in pair.before && pair.before.simulated ? <em className="tag sim">{t('simulated')}</em> : <em className="tag real">{t('ground_real_image')}</em>}
           · {t('after')} <b>{dateOf('after')}</b>
-          {pair.after.simulated ? <em className="tag sim">{t('simulated')}</em> : <em className="tag real">{t('ground_real_image')}</em>}</span>
+          {'simulated' in pair.after && pair.after.simulated ? <em className="tag sim">{t('simulated')}</em> : <em className="tag real">{t('ground_real_image')}</em>}</span>
       </div>
       {!mapFailed ? <div className="swipe-stage">
         <SwipeMap theme={theme} basemap={basemap} bounds={site.bounds}
@@ -124,13 +126,39 @@ export default function GroundPanel({ leaseId, theme = 'light', compact = false 
       </div>}
       {mode === 'infrared' && <p className="muted small">{t('ground_infrared_hint')}</p>}
       {mode === 'liss' && <p className="muted small">{t('ground_liss_hint')}</p>}
-      <p className="muted small">{site.bands > 3 ? `${site.bands} ${t('ground_bands')} · ` : ''}{site.pixel_m} m {t('ground_px')}</p>
-      <p className="muted small">{site.source}</p>
+      {mode === 'emit' && site.emit && <EmitSummary emit={site.emit} depth={emitDepth} onDepth={setEmitDepth} />}
+      {mode !== 'emit' && <><p className="muted small">{site.bands > 3 ? `${site.bands} ${t('ground_bands')} · ` : ''}{site.pixel_m} m {t('ground_px')}</p>
+      <p className="muted small">{site.source}</p></>}
       {(site.after.simulated || site.before.simulated) && <div className="sample-notice" role="note"><Info size={16} />
         <span>{site.showcase ? t('ground_showcase_note') : t('ground_sim_note')}</span></div>}
       {!site.after.simulated && !site.before.simulated && site.before.sensor && site.after.sensor
         && site.before.sensor !== site.after.sensor && <div className="sample-notice real" role="note"><Info size={16} />
         <span>{t('ground_real_note')}</span></div>}
     </aside>
+  </div>;
+}
+
+
+/** EMIT mineral screening: class legend with hectares before and after, and the band-depth view switch. */
+function EmitSummary({ emit, depth, onDepth }: { emit: NonNullable<BeforeAfterSite['emit']>; depth: boolean; onDepth: (v: boolean) => void }) {
+  const { t } = useI18n();
+  const f1 = (v: number) => v.toLocaleString('en-IN', { maximumFractionDigits: 1 });
+  return <div className="emit-summary">
+    <div className="seg" role="radiogroup" aria-label={t('emit_view')}>
+      <button type="button" role="radio" aria-checked={!depth} className={!depth ? 'on' : ''} onClick={() => onDepth(false)}>{t('emit_classes')}</button>
+      <button type="button" role="radio" aria-checked={depth} className={depth ? 'on' : ''} onClick={() => onDepth(true)}>{t('emit_depth')}</button>
+    </div>
+    <div className="ground-figures">
+      <div><span className="eyebrow">{t('emit_newly_exposed')}</span><strong>{f1(emit.newly_exposed_ha)} ha</strong></div>
+    </div>
+    {depth ? <p className="muted small">{t('emit_depth_hint')}</p> : <table className="emit-table">
+      <caption className="visually-hidden">{t('emit_classes')}</caption>
+      <thead><tr><th scope="col">{t('emit_class')}</th><th scope="col">{t('before')}</th><th scope="col">{t('after')}</th></tr></thead>
+      <tbody>{emit.classes.map((c) => <tr key={c.key}>
+        <th scope="row"><i className="emit-swatch" style={{ background: c.color }} />{t(`emit_class_${c.key}` as never) || c.label}</th>
+        <td>{f1(emit.area_ha.before[c.key] ?? 0)} ha</td><td>{f1(emit.area_ha.after[c.key] ?? 0)} ha</td></tr>)}</tbody>
+    </table>}
+    <p className="muted small">{t('emit_hint')}</p>
+    <p className="muted small">{emit.sensor} · {emit.credit}</p>
   </div>;
 }

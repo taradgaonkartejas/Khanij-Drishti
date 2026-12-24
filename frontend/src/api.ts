@@ -340,6 +340,12 @@ export interface BeforeAfterSite {
   lease: { id: string; demo: boolean; geometry: Polygon | MultiPolygon; operator?: string; quality?: string };
   digging: { geometry: Polygon | MultiPolygon; area_ha: number; outside_ha: number }[];
   vehicles: { type: string; score: number; geometry: Polygon | MultiPolygon }[];
+  emit?: { sensor: string; credit: string; method: string; pixel_m: number; newly_exposed_ha: number;
+    newly_exposed_by_kind_ha: Record<string, number>;
+    before: { date: string; url: string | null; minerals_url: string | null };
+    after: { date: string; url: string | null; minerals_url: string | null };
+    classes: { key: string; label: string; color: string }[];
+    area_ha: { before: Record<string, number>; after: Record<string, number> } };
   hyper?: { kinds: string[]; colours: string[]; infrared: { before: string | null; after: string | null };
     ground: { before: string | null; after: string | null } };
 }

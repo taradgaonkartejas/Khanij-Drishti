@@ -62,6 +62,12 @@ def _public(site: dict[str, Any]) -> dict[str, Any]:
         for k in ("infrared", "ground"):
             if h.get(k):
                 h[k] = {side: _url(v) for side, v in h[k].items()}
+    e = s.get("emit")
+    if e:
+        for side in ("before", "after"):
+            if e.get(side):
+                e[side]["url"] = _url(e[side].get("photo"))
+                e[side]["minerals_url"] = _url(e[side].get("minerals"))
     s["showcase"] = bool((s.get("lease") or {}).get("demo"))
     s["lease_id"] = showcase_lease_id(s) if s["showcase"] else (s.get("lease") or {}).get("id")
     s["simulated"] = s["showcase"] or any((s.get(k) or {}).get("simulated") for k in ("before", "after"))

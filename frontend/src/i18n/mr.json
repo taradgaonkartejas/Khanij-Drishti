@@ -849,5 +849,20 @@
   "squad_dug_first": "तपासायचा पहिला खोदलेला भाग:",
   "squad_dug_legend": "खोदलेला भाग (हायपरस्पेक्ट्रल तपासणी)",
   "evidence_view": "पुराव्याचे दृश्य",
-  "evidence_change_map": "उपग्रह बदल नकाशा"
+  "evidence_change_map": "उपग्रह बदल नकाशा",
+  "ground_mode_emit": "EMIT खनिजे",
+  "emit_view": "EMIT दृश्य",
+  "emit_classes": "जमिनीचे प्रकार",
+  "emit_depth": "शोषण खोली",
+  "emit_newly_exposed": "नव्याने उघडी (कोळसा किंवा खनिज)",
+  "emit_class": "प्रकार",
+  "emit_depth_hint": "लाल = लोह ऑक्साइड (900 nm), हिरवा = चिकणमाती (2205 nm), निळा = कार्बोनेट (2335 nm). जितके उजळ तितके शोषण खोल.",
+  "emit_hint": "NASA EMIT, 60 m वर 285 बँड. शोषण वैशिष्ट्यांवरून प्राथमिक वर्गीकरण, रासायनिक चाचणी नव्हे; 60 m पिक्सेलमध्ये अनेक पृष्ठभाग मिसळतात.",
+  "emit_class_water": "पाणी",
+  "emit_class_plants": "वनस्पती",
+  "emit_class_coal": "कोळसा / गडद जमीन",
+  "emit_class_carbonate": "कार्बोनेट (डोलोमाइट, कॅल्साइट)",
+  "emit_class_clay": "चिकणमाती",
+  "emit_class_iron": "लोह ऑक्साइड",
+  "emit_class_bare": "इतर उघडी जमीन"
 }

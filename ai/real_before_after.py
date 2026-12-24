@@ -386,6 +386,9 @@ def main() -> int:
             site["liss"] = {"sensor": "LISS-IV 5.8 m (ResourceSat-2/2A, ISRO NRSC Bhoonidhi), false colour",
                             "before": {"photo": f"{aoi}/liss_before.png", "date": liss[0][0], "simulated": False},
                             "after": {"photo": f"{aoi}/liss_after.png", "date": liss[1][0], "simulated": False}}
+        old = next((x for x in index.get("sites", []) if x.get("id") == aoi), {})
+        if "emit" in old:  # EMIT mineral maps come from ai/emit_minerals.py; keep them across reruns
+            site["emit"] = old["emit"]
         index["sites"] = [x for x in index.get("sites", []) if x.get("id") != aoi] + [site]
         tot = sum(x["area_ha"] for x in digging)
         out = sum(x["outside_ha"] for x in digging)

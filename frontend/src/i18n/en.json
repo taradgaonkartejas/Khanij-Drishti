@@ -849,5 +849,20 @@
   "squad_dug_first": "First dug patch to check:",
   "squad_dug_legend": "Dug patch (hyperspectral check)",
   "evidence_view": "Evidence view",
-  "evidence_change_map": "Satellite change map"
+  "evidence_change_map": "Satellite change map",
+  "ground_mode_emit": "EMIT minerals",
+  "emit_view": "EMIT view",
+  "emit_classes": "Ground classes",
+  "emit_depth": "Absorption depth",
+  "emit_newly_exposed": "Newly exposed (coal or mineral)",
+  "emit_class": "Class",
+  "emit_depth_hint": "Red = iron oxide (900 nm), green = clay (2205 nm), blue = carbonate (2335 nm). Brighter means a deeper absorption.",
+  "emit_hint": "NASA EMIT, 285 bands at 60 m. Screening labels from absorption features, not assays; a 60 m pixel mixes several surfaces.",
+  "emit_class_water": "Water",
+  "emit_class_plants": "Plants",
+  "emit_class_coal": "Coal / dark ground",
+  "emit_class_carbonate": "Carbonate (dolomite, calcite)",
+  "emit_class_clay": "Clay",
+  "emit_class_iron": "Iron oxide",
+  "emit_class_bare": "Other bare ground"
 }
