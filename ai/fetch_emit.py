@@ -49,8 +49,23 @@ def search(aoi: str, start: str, end: str) -> list[dict]:
                 and l["href"].startswith("https://")]
         out.append({"id": g.get("producer_granule_id") or g["title"],
                     "start": g["time_start"], "cloud_pct": float(g.get("cloud_cover") or -1),
-                    "url": urls[0] if urls else None})
+                    "url": urls[0] if urls else None,
+                    "footprint": [_ring(p[0]) for p in g.get("polygons", []) if p]})
     return out
+
+
+def _ring(r: str) -> list[list[float]]:
+    """CMR polygon ring "lat lon lat lon ..." -> [[lon, lat], ...]."""
+    v = [float(x) for x in r.split()]
+    return [[lon, lat] for lat, lon in zip(v[0::2], v[1::2])]
+
+
+def covers(g: dict, lon: float, lat: float) -> bool | None:
+    """Whether the granule's footprint contains the point (None when CMR gave no footprint)."""
+    if not g.get("footprint"):
+        return None
+    from matplotlib.path import Path as MPath  # no shapely needed
+    return any(MPath(ring).contains_point((lon, lat)) for ring in g["footprint"])
 
 
 def _earthdata_session():
@@ -158,10 +173,15 @@ def main() -> int:
     ap.add_argument("--ids", nargs="+", help="download exactly these granules (from search.json)")
     ap.add_argument("--user", help="Earthdata user name (or set EARTHDATA_TOKEN)")
     ap.add_argument("--keep-nc", action="store_true")
+    ap.add_argument("--covering", help="only scenes whose footprint contains this point, LON,LAT "
+                                       "(e.g. the Durgapur mine: 79.315,20.026). Saves 1.8 GB downloads that miss.")
     a = ap.parse_args()
     s = None
     for aoi in a.aoi or DEMO_AOIS:
         found = search(aoi, a.start, a.end)
+        if a.covering:
+            lon, lat = map(float, a.covering.split(","))
+            found = [g for g in found if covers(g, lon, lat) is not False]
         d = OUT / aoi
         d.mkdir(parents=True, exist_ok=True)
         (d / "search.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
