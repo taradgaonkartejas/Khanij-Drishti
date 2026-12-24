@@ -109,6 +109,28 @@ def removal_estimate(area_ha: float | None, mineral: str | None) -> dict[str, An
             "tonnes": [round(lo * dens[1]), round(hi * dens[1])] if dens else None, "basis": "area_x_depth_range"}
 
 
+def clearances(lease_id: str) -> list[dict[str, Any]]:
+    """Public clearance / capacity records for a real lease (app/reference_leases/clearances.csv): environmental
+    clearance (PARIVESH / MoEF&CC), consent to operate (state PCB), stated capacity or reported production."""
+    import csv
+    from pathlib import Path
+    path = Path(__file__).parent / "reference_leases" / "clearances.csv"
+    if not path.exists():
+        return []
+    with path.open(encoding="utf-8") as f:
+        return [{**r, "capacity_mtpa": float(r["capacity_mtpa"]) if r["capacity_mtpa"] else None}
+                for r in csv.DictReader(f) if r["lease_id"] == lease_id]
+
+
+def _years(period: str | None) -> float | None:
+    """'2024-01-10 to 2025-12-30' -> 1.97 years."""
+    try:
+        a, b = (datetime.fromisoformat(x.strip()) for x in (period or "").split(" to "))
+        return max((b - a).days / 365.25, 0.25)
+    except ValueError:
+        return None
+
+
 def measured_volume(lease_id: str, mineral: str | None) -> dict[str, Any] | None:
     """The latest saved volume run whose after-DEM is a survey DEM uploaded for the lease (lease.volume/1)."""
     from .lease_volume import SURVEY_PREFIX
@@ -201,6 +223,7 @@ def real_lease_audit(district: str | None) -> list[dict[str, Any]]:
             "estimate": removal_estimate(dug[1] if dug else (float(reason.get("outside_change_m2") or 0) / 1e4
                                                               if r["alert_id"] else None), r["mineral"]),
             "measured": measured_volume(r["lease_id"], r["mineral"]),
+            "clearances": clearances(r["lease_id"]),
             "estimate_of": "dug outside the outline" if dug else "Sentinel-2 change outside the outline",
             "sources": ([f"Dug: {site.get('source') or ''}"] if site else [])
                        + ([f"EMIT {emit['before']['date']} / {emit['after']['date']}"] if emit else [])
@@ -282,19 +305,22 @@ def render_pdf(data: dict[str, Any]) -> bytes:
 
     if data["real_leases"]:
         story.append(Paragraph("Real leases: satellite audit", h2))
-        rr = [["Lease", "Operator", "Alert / stage", "S2 outside", "Dug total / outside", "EMIT exposed"]]
+        rr = [["Lease", "Operator", "Alert / stage", "Allowed / yr", "S2 outside", "Dug total / outside",
+               "EMIT exposed"]]
         for r in data["real_leases"]:
             stage = (f"{r['alert_id']}<br/>{esc((r['outcome'] or r['stage'] or '').replace('_', ' '))}"
                      if r["alert_id"] else "no alert")
             rr.append([Paragraph(f"<b>{esc(r['lease_id'])}</b><br/>{esc(r['district'])}, {esc(r['mineral'])}", small),
                        Paragraph(esc(r["lessee"]), small), Paragraph(stage, small),
+                       Paragraph("<br/>".join(f"{c['capacity_mtpa']:g} Mt ({esc(c['kind'])})" for c in r["clearances"]
+                                              if c["capacity_mtpa"] and c["kind"] != "production") or "-", small),
                        f"{f2(r['outside_change_ha'])} ha" if r["outside_change_ha"] is not None else "-",
                        Paragraph(f"{f2(r['dug_total_ha'])} / {f2(r['dug_outside_ha'])} ha<br/>"
                                  f"<font size=6.5>{esc(r['dug_period'])}</font>", small)
                        if r["dug_total_ha"] is not None else "-",
                        Paragraph(f"{f2(r['emit_newly_exposed_ha'])} ha<br/><font size=6.5>{esc(r['emit_period'])}"
                                  f"</font>", small) if r["emit_newly_exposed_ha"] is not None else "-"])
-        story.append(table(rr, [44 * mm, 27 * mm, 24 * mm, 20 * mm, 34 * mm, 31 * mm]))
+        story.append(table(rr, [38 * mm, 23 * mm, 22 * mm, 20 * mm, 17 * mm, 32 * mm, 28 * mm]))
         from reportlab.platypus import Image as RLImage, KeepTogether
         from . import before_after as ba
 
@@ -328,6 +354,28 @@ def render_pdf(data: dict[str, Any]) -> bytes:
                     f"{fnum(est['volume_m3'][0])} to {fnum(est['volume_m3'][1])} m3{t}. No recent DEM: this is a "
                     "range for planning the field check, mostly overburden, not mineral extracted. Upload a survey "
                     "or drone DEM to replace it with a measured volume.", body))
+            for c in r["clearances"]:
+                what = {"EC": "Environmental clearance", "CTO": "Consent to operate", "capacity": "Stated capacity",
+                        "production": "Reported production"}.get(c["kind"], c["kind"])
+                cap = f"{c['capacity_mtpa']:g} Mt" + ("" if c["kind"] == "production" else " a year") \
+                    if c["capacity_mtpa"] else ""
+                block.append(Paragraph(
+                    f"<b>{what}:</b> {cap}{', ' + c['area_ha'] + ' ha' if c['area_ha'] else ''}"
+                    f"{', ' + c['date'] if c['date'] else ''} - {esc(c['scope'])}. {esc(c['status_note'])} "
+                    f"<font size=7>Source: <link href='{esc(c['source_url'])}' color='#1d4ed8'>{esc(c['source'])}</link>"
+                    f"</font>", body))
+            cap = next((c["capacity_mtpa"] for c in r["clearances"] if c["kind"] in ("EC", "CTO") and c["capacity_mtpa"]),
+                       None) or next((c["capacity_mtpa"] for c in r["clearances"]
+                                      if c["kind"] == "capacity" and c["capacity_mtpa"]), None)
+            yrs = _years(r["dug_period"])
+            if cap and est and est["tonnes"] and yrs and not m:
+                lo, hi = (t / yrs / 1e6 for t in est["tonnes"])
+                block.append(Paragraph(
+                    f"<b>Compared with the allowed capacity:</b> about {lo:,.1f} to {hi:,.1f} Mt a year of material "
+                    f"moved outside the outline over {yrs:.1f} years, against {cap:g} Mt a year of mineral allowed. "
+                    "Material moved includes overburden, so it is not directly the mineral tonnage: the mining plan's "
+                    "stripping ratio and the monthly MCDR returns are needed for a like-for-like check. Treat a large "
+                    "gap as a reason for a field check, not as a finding.", body))
             if r["emit_classes"]:
                 er = [["EMIT ground class (ha)", "Before", "After", "Change"]]
                 for c in r["emit_classes"]:
