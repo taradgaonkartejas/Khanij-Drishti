@@ -19,7 +19,8 @@ const Reconciliation = lazy(() => import('./Reconciliation'));
 const Environment = lazy(() => import('./Environment'));
 
 type Key = Parameters<ReturnType<typeof useI18n>['t']>[0];
-const STEPS: OfficerStep[] = ['alert', 'boundary', 'ground', 'volume', 'records', 'environment', 'decide'];
+// Volume is switched off for now (Tejas, 24 Dec): add 'volume' back after 'ground' to bring the step back.
+const STEPS: OfficerStep[] = ['alert', 'boundary', 'ground', /* 'volume', */ 'records', 'environment', 'decide'];
 const isShowcase = (a: { boundary_quality: string | null }) => a.boundary_quality === 'showcase';
 /** The answers an officer can record on each step (the decide step has its own actions). */
 const ANSWERS: Record<Exclude<OfficerStep, 'decide'>, string[]> = {
@@ -233,7 +234,7 @@ function OfficerCase({ alertId, district, theme, officer, onExit }: {
       <strong>{t(alert.returned_note.from === 'collector_reopen' ? 'reopened_by_collector' : 'returned_by_collector')}:</strong>
       <span>“{alert.returned_note.note}” · {alert.returned_note.by}</span></div>}
     {alert.field_report && <FieldReportBar alert={alert} />}
-    {skipped.size > 0 && step === 'volume' && <div className="sample-notice" role="note"><Info size={17} /><span>{t('steps_skipped_real')}</span></div>}
+    {skipped.size > 0 && step === 'boundary' && <div className="sample-notice" role="note"><Info size={17} /><span>{t('steps_skipped_real')}</span></div>}
     <div className={`guided-body ${step === 'volume' ? 'terrain-content' : ''}`}>
       <Suspense fallback={<div className="pane-empty">{t('loading_workspace')}</div>}>
         {step === 'alert' && <ChangeReview district={scope} officer={officer} leaseId={lease} onLease={noop} theme={theme} />}

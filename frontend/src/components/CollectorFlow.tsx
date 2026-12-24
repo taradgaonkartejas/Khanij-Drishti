@@ -120,7 +120,7 @@ function Evidence({ alert, theme }: { alert: LeaseAlert; theme: 'light' | 'dark'
       {alert.field_report ? <FieldReportBar alert={alert} /> : <p className="muted">{t('no_field_report')}</p>}
       <details className="evidence-answers"><summary>{t('decide_answers')}</summary>
         <ul className="decide-answers">
-          {(['ground', 'alert', 'boundary', 'volume', 'records', 'environment'] as const).filter((s) => s !== 'ground' || alert.has_before_after).map((s) => {
+          {(['ground', 'alert', 'boundary', /* 'volume', */ 'records', 'environment'] as const).filter((s) => s !== 'ground' || alert.has_before_after).map((s) => {
             const a = alert.steps?.[s];
             return <li key={s}><span>{t(`step_${s}` as Key)}</span><b>{a?.answer ? t(`ans_${a.answer}` as Key) : '–'}</b>{a?.note && <small>{a.note}</small>}</li>;
           })}
